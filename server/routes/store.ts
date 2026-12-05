@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { dbAll, dbGet, withDbTransaction } from '../db.js';
+import { dbAll, dbGet, dbRun, withDbTransaction } from '../db.js';
 import { getUserPriceAdjustment, requireAuth } from '../auth.js';
 import {
   computeProductDTO,
@@ -313,35 +313,136 @@ storeRouter.post('/cart-sync', async (req, res) => {
   });
 });
 
+const orderItemInputSchema = z.object({
+  productId: z.number().int().positive(),
+  variantLabel: z.string().optional().default(''),
+  quantity: z.number().int().positive().max(99),
+});
+
+const draftOrderSchema = z.object({
+  draftOrderId: z.number().int().positive().optional(),
+  items: z.array(orderItemInputSchema).min(1, 'El carrito está vacío'),
+  notes: z.string().trim().max(500).optional().default(''),
+  shippingAddress: z
+    .object({
+      firstName: z.string().trim().optional().default(''),
+      lastName: z.string().trim().optional().default(''),
+      email: z.string().trim().optional().default(''),
+      phone: z.string().trim().optional().default(''),
+      province: z.string().trim().optional().default(''),
+      city: z.string().trim().optional().default(''),
+      postalCode: z.string().trim().optional().default(''),
+      street: z.string().trim().optional().default(''),
+      streetNumber: z.string().trim().optional().default(''),
+      floorApt: z.string().optional().default(''),
+      addressNotes: z.string().optional().default(''),
+      clubName: z.string().optional().default(''),
+    })
+    .optional()
+    .default({}),
+});
+
 const createOrderSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        productId: z.number().int().positive(),
-        variantLabel: z.string().optional().default(''),
-        quantity: z.number().int().positive().max(99),
-      })
-    )
-    .min(1, 'El carrito está vacío'),
+  draftOrderId: z.number().int().positive().optional(),
+  items: z.array(orderItemInputSchema).min(1, 'El carrito está vacío'),
   notes: z.string().trim().max(500).optional().default(''),
   shippingAddress: z.object({
-    firstName: z.string().trim().min(2),
-    lastName: z.string().trim().min(2),
-    phone: z.string().trim().min(6),
-    province: z.string().trim().min(2),
-    city: z.string().trim().min(2),
-    postalCode: z.string().trim().min(3),
-    street: z.string().trim().min(2),
-    streetNumber: z.string().trim().min(1),
+    firstName: z.string().trim().min(2, 'Ingresá tu nombre'),
+    lastName: z.string().trim().min(2, 'Ingresá tu apellido'),
+    email: z.string().trim().email('Ingresá un correo electrónico válido').toLowerCase(),
+    phone: z.string().trim().min(6, 'Ingresá un celular de contacto válido'),
+    province: z.string().trim().min(2, 'Ingresá tu provincia'),
+    city: z.string().trim().min(2, 'Ingresá tu localidad'),
+    postalCode: z.string().trim().min(3, 'Ingresá tu código postal'),
+    street: z.string().trim().min(2, 'Ingresá la calle'),
+    streetNumber: z.string().trim().min(1, 'Ingresá la altura/número'),
     floorApt: z.string().optional().default(''),
     addressNotes: z.string().optional().default(''),
+    clubName: z.string().optional().default(''),
   }),
 });
 
-storeRouter.post('/orders', requireAuth, async (req, res) => {
-  const parsed = createOrderSchema.safeParse(req.body);
+async function prepareOrderItems(
+  items: z.infer<typeof orderItemInputSchema>[],
+  userAdj: number,
+  checkStock: boolean,
+  reader: { get: <T = Record<string, unknown>>(sql: string, args?: (string | number | null)[]) => Promise<T | undefined> }
+) {
+  const activePromos = await getActivePromotions();
+  let subtotal = 0;
+  let discountTotal = 0;
+  const preparedItems: {
+    productId: number;
+    productName: string;
+    productBrand: string;
+    variantLabel: string;
+    quantity: number;
+    unitPrice: number;
+    promoUnitPrice: number | null;
+    lineTotal: number;
+    variants: ProductVariant[];
+    currentStock: number;
+  }[] = [];
+
+  for (const reqItem of items) {
+    const pRow = await reader.get(`${BASE_PRODUCT_SELECT} WHERE p.id = ? AND p.is_active = 1`, [
+      reqItem.productId,
+    ]);
+    if (!pRow) {
+      throw new Error(`El producto #${reqItem.productId} ya no está disponible.`);
+    }
+
+    const dto = computeProductDTO(pRow, activePromos, userAdj);
+    const updatedVariants = dto.variants.map((v) => ({ ...v }));
+
+    if (checkStock) {
+      if (dto.stock < reqItem.quantity) {
+        throw new Error(
+          `Stock insuficiente para "${dto.name}". Disponible: ${dto.stock} unidad(es).`
+        );
+      }
+      if (reqItem.variantLabel && updatedVariants.length > 0) {
+        const vIdx = updatedVariants.findIndex((v) => v.label === reqItem.variantLabel);
+        if (vIdx === -1) {
+          throw new Error(`La variante "${reqItem.variantLabel}" no existe para "${dto.name}".`);
+        }
+        if (updatedVariants[vIdx].stock < reqItem.quantity) {
+          throw new Error(
+            `Stock insuficiente para "${dto.name}" (${reqItem.variantLabel}). Disponible: ${updatedVariants[vIdx].stock}.`
+          );
+        }
+        updatedVariants[vIdx].stock -= reqItem.quantity;
+      }
+    }
+
+    const unitPrice = dto.price;
+    const effectiveUnit = dto.effectivePrice;
+    const lineTotal = effectiveUnit * reqItem.quantity;
+    subtotal += unitPrice * reqItem.quantity;
+    discountTotal += (unitPrice - effectiveUnit) * reqItem.quantity;
+
+    preparedItems.push({
+      productId: dto.id,
+      productName: dto.name,
+      productBrand: dto.brand,
+      variantLabel: reqItem.variantLabel,
+      quantity: reqItem.quantity,
+      unitPrice,
+      promoUnitPrice: effectiveUnit < unitPrice ? effectiveUnit : null,
+      lineTotal,
+      variants: updatedVariants,
+      currentStock: dto.stock,
+    });
+  }
+
+  return { subtotal, discountTotal, total: subtotal - discountTotal, preparedItems };
+}
+
+// Save or update an unconfirmed draft order (can be updated unlimited times before confirming)
+storeRouter.post('/orders/draft', requireAuth, async (req, res) => {
+  const parsed = draftOrderSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Datos de pedido inválidos.' });
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Datos inválidos.' });
     return;
   }
 
@@ -350,98 +451,288 @@ storeRouter.post('/orders', requireAuth, async (req, res) => {
     [req.user!.userId]
   );
   const userAdj = Number(userRow?.price_adjustment_percent ?? 0);
-  const activePromos = await getActivePromotions();
 
   try {
-    const created = await withDbTransaction(async (tx) => {
-      let subtotal = 0;
-      let discountTotal = 0;
-      const preparedItems: {
-        productId: number;
-        productName: string;
-        productBrand: string;
-        variantLabel: string;
-        quantity: number;
-        unitPrice: number;
-        promoUnitPrice: number | null;
-        lineTotal: number;
-        variants: ProductVariant[];
-        currentStock: number;
-      }[] = [];
+    const saved = await withDbTransaction(async (tx) => {
+      const { subtotal, discountTotal, total, preparedItems } = await prepareOrderItems(
+        parsed.data.items,
+        userAdj,
+        false,
+        tx
+      );
 
-      for (const reqItem of parsed.data.items) {
-        const pRow = await tx.get(`${BASE_PRODUCT_SELECT} WHERE p.id = ? AND p.is_active = 1`, [
-          reqItem.productId,
-        ]);
+      let orderId = parsed.data.draftOrderId;
+      let orderNumber = '';
 
-        if (!pRow) {
-          throw new Error(`El producto #${reqItem.productId} ya no está disponible.`);
+      if (orderId) {
+        const existing = await tx.get<{ id: number; order_number: string; status: string }>(
+          'SELECT id, order_number, status FROM orders WHERE id = ? AND user_id = ?',
+          [orderId, req.user!.userId]
+        );
+        if (!existing) throw new Error('Pedido guardado no encontrado.');
+        if (existing.status !== 'borrador') {
+          throw new Error('Este pedido ya fue confirmado y no puede editarse.');
         }
+        orderNumber = String(existing.order_number);
+        await tx.run(
+          `UPDATE orders SET
+            subtotal = ?, discount_total = ?, total = ?, shipping_address_json = ?,
+            notes = ?, club_name = ?, updated_at = datetime('now')
+           WHERE id = ?`,
+          [
+            subtotal,
+            discountTotal,
+            total,
+            JSON.stringify(parsed.data.shippingAddress),
+            parsed.data.notes,
+            parsed.data.shippingAddress.clubName || userRow?.club_name || '',
+            orderId,
+          ]
+        );
+        await tx.run('DELETE FROM order_items WHERE order_id = ?', [orderId]);
+      } else {
+        const year = new Date().getFullYear();
+        const randSuffix = String(Math.floor(1000 + Math.random() * 9000));
+        orderNumber = `BORR-${year}-${randSuffix}-${Date.now().toString().slice(-3)}`;
 
-        const dto = computeProductDTO(pRow, activePromos, userAdj);
-        if (dto.stock < reqItem.quantity) {
-          throw new Error(
-            `Stock insuficiente para "${dto.name}". Disponible: ${dto.stock} unidad(es).`
-          );
-        }
-
-        const updatedVariants = dto.variants.map((v) => ({ ...v }));
-        if (reqItem.variantLabel && updatedVariants.length > 0) {
-          const vIdx = updatedVariants.findIndex((v) => v.label === reqItem.variantLabel);
-          if (vIdx === -1) {
-            throw new Error(`La variante "${reqItem.variantLabel}" no existe para "${dto.name}".`);
-          }
-          if (updatedVariants[vIdx].stock < reqItem.quantity) {
-            throw new Error(
-              `Stock insuficiente para "${dto.name}" (${reqItem.variantLabel}). Disponible: ${updatedVariants[vIdx].stock}.`
-            );
-          }
-          updatedVariants[vIdx].stock -= reqItem.quantity;
-        }
-
-        const unitPrice = dto.price;
-        const effectiveUnit = dto.effectivePrice;
-        const lineTotal = effectiveUnit * reqItem.quantity;
-        subtotal += unitPrice * reqItem.quantity;
-        discountTotal += (unitPrice - effectiveUnit) * reqItem.quantity;
-
-        preparedItems.push({
-          productId: dto.id,
-          productName: dto.name,
-          productBrand: dto.brand,
-          variantLabel: reqItem.variantLabel,
-          quantity: reqItem.quantity,
-          unitPrice,
-          promoUnitPrice: effectiveUnit < unitPrice ? effectiveUnit : null,
-          lineTotal,
-          variants: updatedVariants,
-          currentStock: dto.stock,
-        });
+        const orderRes = await tx.run(
+          `INSERT INTO orders (
+            order_number, user_id, status, payment_status, payment_method,
+            subtotal, discount_total, shipping_total, total, shipping_address_json, notes, club_name
+          ) VALUES (?, ?, 'borrador', 'pendiente_acuerdo', 'acordar_con_tienda', ?, ?, 0, ?, ?, ?, ?)`,
+          [
+            orderNumber,
+            req.user!.userId,
+            subtotal,
+            discountTotal,
+            total,
+            JSON.stringify(parsed.data.shippingAddress),
+            parsed.data.notes,
+            parsed.data.shippingAddress.clubName || userRow?.club_name || '',
+          ]
+        );
+        orderId = orderRes.lastInsertRowid;
       }
 
-      const total = subtotal - discountTotal;
-      const year = new Date().getFullYear();
-      const randSuffix = String(Math.floor(1000 + Math.random() * 9000));
-      const orderNumber = `GL-${year}-${randSuffix}-${Date.now().toString().slice(-3)}`;
+      for (const item of preparedItems) {
+        await tx.run(
+          `INSERT INTO order_items (
+            order_id, product_id, product_name, product_brand, variant_label,
+            quantity, unit_price, promo_unit_price, line_total
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            orderId,
+            item.productId,
+            item.productName,
+            item.productBrand,
+            item.variantLabel,
+            item.quantity,
+            item.unitPrice,
+            item.promoUnitPrice,
+            item.lineTotal,
+          ]
+        );
+      }
 
-      const orderRes = await tx.run(
-        `INSERT INTO orders (
-          order_number, user_id, status, payment_status, payment_method,
-          subtotal, discount_total, shipping_total, total, shipping_address_json, notes, club_name
-        ) VALUES (?, ?, 'pendiente', 'pendiente_acuerdo', 'acordar_con_tienda', ?, ?, 0, ?, ?, ?, ?)`,
+      return { id: orderId, orderNumber, status: 'borrador', subtotal, discountTotal, total };
+    });
+
+    res.status(201).json({
+      order: saved,
+      message: `Pedido guardado (${saved.orderNumber}) sin confirmar. Podés modificarlo cuando quieras.`,
+    });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Error al guardar pedido.' });
+  }
+});
+
+storeRouter.put('/orders/:id/draft', requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  const parsed = draftOrderSchema.safeParse({ ...req.body, draftOrderId: id });
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Datos inválidos.' });
+    return;
+  }
+
+  const userRow = await dbGet<{ club_name: string; price_adjustment_percent: number }>(
+    'SELECT club_name, price_adjustment_percent FROM users WHERE id = ?',
+    [req.user!.userId]
+  );
+  const userAdj = Number(userRow?.price_adjustment_percent ?? 0);
+
+  try {
+    const updated = await withDbTransaction(async (tx) => {
+      const existing = await tx.get<{ id: number; order_number: string; status: string }>(
+        'SELECT id, order_number, status FROM orders WHERE id = ? AND user_id = ?',
+        [id, req.user!.userId]
+      );
+      if (!existing) throw new Error('Pedido guardado no encontrado.');
+      if (existing.status !== 'borrador') {
+        throw new Error('Este pedido ya fue confirmado y no se puede modificar.');
+      }
+
+      const { subtotal, discountTotal, total, preparedItems } = await prepareOrderItems(
+        parsed.data.items,
+        userAdj,
+        false,
+        tx
+      );
+
+      await tx.run(
+        `UPDATE orders SET
+          subtotal = ?, discount_total = ?, total = ?, shipping_address_json = ?,
+          notes = ?, updated_at = datetime('now')
+         WHERE id = ?`,
         [
-          orderNumber,
-          req.user!.userId,
           subtotal,
           discountTotal,
           total,
           JSON.stringify(parsed.data.shippingAddress),
           parsed.data.notes,
-          userRow?.club_name ?? '',
+          id,
         ]
       );
+      await tx.run('DELETE FROM order_items WHERE order_id = ?', [id]);
+      for (const item of preparedItems) {
+        await tx.run(
+          `INSERT INTO order_items (
+            order_id, product_id, product_name, product_brand, variant_label,
+            quantity, unit_price, promo_unit_price, line_total
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            item.productId,
+            item.productName,
+            item.productBrand,
+            item.variantLabel,
+            item.quantity,
+            item.unitPrice,
+            item.promoUnitPrice,
+            item.lineTotal,
+          ]
+        );
+      }
 
-      const orderId = orderRes.lastInsertRowid;
+      return { id, orderNumber: String(existing.order_number), subtotal, discountTotal, total };
+    });
+
+    res.json({ order: updated, message: 'Pedido guardado actualizado.' });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Error al actualizar.' });
+  }
+});
+
+storeRouter.delete('/orders/:id/draft', requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  const existing = await dbGet<{ id: number; status: string }>(
+    'SELECT id, status FROM orders WHERE id = ? AND user_id = ?',
+    [id, req.user!.userId]
+  );
+  if (!existing) {
+    res.status(404).json({ error: 'Pedido guardado no encontrado.' });
+    return;
+  }
+  if (existing.status !== 'borrador') {
+    res.status(400).json({ error: 'No podés eliminar un pedido ya confirmado.' });
+    return;
+  }
+  await dbRun('DELETE FROM orders WHERE id = ?', [id]);
+  res.json({ ok: true });
+});
+
+// Confirm & submit order (requires ALL mandatory contact & shipping fields)
+storeRouter.post('/orders', requireAuth, async (req, res) => {
+  const parsed = createOrderSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error:
+        parsed.error.issues[0]?.message ??
+        'Completá todos los datos obligatorios de contacto y entrega para confirmar el pedido.',
+    });
+    return;
+  }
+
+  const addr = parsed.data.shippingAddress;
+  const userRow = await dbGet<{ email: string; club_name: string; price_adjustment_percent: number }>(
+    'SELECT email, club_name, price_adjustment_percent FROM users WHERE id = ?',
+    [req.user!.userId]
+  );
+  const userAdj = Number(userRow?.price_adjustment_percent ?? 0);
+
+  if (addr.email !== userRow?.email) {
+    const conflict = await dbGet('SELECT id FROM users WHERE email = ? AND id != ?', [
+      addr.email,
+      req.user!.userId,
+    ]);
+    if (conflict) {
+      res.status(409).json({ error: 'Ese correo electrónico ya pertenece a otra cuenta.' });
+      return;
+    }
+  }
+
+  try {
+    const created = await withDbTransaction(async (tx) => {
+      const { subtotal, discountTotal, total, preparedItems } = await prepareOrderItems(
+        parsed.data.items,
+        userAdj,
+        true,
+        tx
+      );
+
+      const year = new Date().getFullYear();
+      const randSuffix = String(Math.floor(1000 + Math.random() * 9000));
+      const orderNumber = `GL-${year}-${randSuffix}-${Date.now().toString().slice(-3)}`;
+
+      let orderId = parsed.data.draftOrderId;
+      if (orderId) {
+        const existing = await tx.get<{ id: number; status: string }>(
+          'SELECT id, status FROM orders WHERE id = ? AND user_id = ?',
+          [orderId, req.user!.userId]
+        );
+        if (!existing || existing.status !== 'borrador') {
+          orderId = undefined;
+        }
+      }
+
+      if (orderId) {
+        await tx.run(
+          `UPDATE orders SET
+            order_number = ?, status = 'pendiente', subtotal = ?, discount_total = ?,
+            total = ?, shipping_address_json = ?, notes = ?, club_name = ?,
+            updated_at = datetime('now')
+           WHERE id = ?`,
+          [
+            orderNumber,
+            subtotal,
+            discountTotal,
+            total,
+            JSON.stringify(addr),
+            parsed.data.notes,
+            addr.clubName || userRow?.club_name || '',
+            orderId,
+          ]
+        );
+        await tx.run('DELETE FROM order_items WHERE order_id = ?', [orderId]);
+      } else {
+        const orderRes = await tx.run(
+          `INSERT INTO orders (
+            order_number, user_id, status, payment_status, payment_method,
+            subtotal, discount_total, shipping_total, total, shipping_address_json, notes, club_name
+          ) VALUES (?, ?, 'pendiente', 'pendiente_acuerdo', 'acordar_con_tienda', ?, ?, 0, ?, ?, ?, ?)`,
+          [
+            orderNumber,
+            req.user!.userId,
+            subtotal,
+            discountTotal,
+            total,
+            JSON.stringify(addr),
+            parsed.data.notes,
+            addr.clubName || userRow?.club_name || '',
+          ]
+        );
+        orderId = orderRes.lastInsertRowid;
+      }
+
       for (const item of preparedItems) {
         await tx.run(
           `INSERT INTO order_items (
@@ -473,6 +764,30 @@ storeRouter.post('/orders', requireAuth, async (req, res) => {
         );
       }
 
+      // Sync completed profile fields to the user's account automatically
+      await tx.run(
+        `UPDATE users SET
+          email = ?, first_name = ?, last_name = ?, phone = ?, province = ?, city = ?,
+          postal_code = ?, street = ?, street_number = ?, floor_apt = ?, address_notes = ?,
+          club_name = ?, updated_at = datetime('now')
+         WHERE id = ?`,
+        [
+          addr.email,
+          addr.firstName,
+          addr.lastName,
+          addr.phone,
+          addr.province,
+          addr.city,
+          addr.postalCode,
+          addr.street,
+          addr.streetNumber,
+          addr.floorApt || '',
+          addr.addressNotes || '',
+          addr.clubName || userRow?.club_name || '',
+          req.user!.userId,
+        ]
+      );
+
       return {
         id: orderId,
         orderNumber,
@@ -486,7 +801,7 @@ storeRouter.post('/orders', requireAuth, async (req, res) => {
 
     res.status(201).json({
       order: created,
-      message: `Pedido ${created.orderNumber} registrado con éxito.`,
+      message: `Pedido ${created.orderNumber} confirmado con éxito.`,
     });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'No se pudo procesar el pedido.' });
@@ -497,10 +812,21 @@ storeRouter.get('/orders/mine', requireAuth, async (req, res) => {
   const orders = await dbAll('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC', [
     req.user!.userId,
   ]);
+  const [activePromos, userAdj] = await Promise.all([
+    getActivePromotions(),
+    getUserPriceAdjustment(req),
+  ]);
 
   const mapped = await Promise.all(
     orders.map(async (o) => {
-      const items = await dbAll('SELECT * FROM order_items WHERE order_id = ?', [Number(o.id)]);
+      const items = await dbAll(
+        `SELECT oi.*, p.slug as product_slug, p.images_json, p.stock as product_stock,
+                p.price as current_price, p.promo_price as current_promo_price, p.category_id, p.variants_json
+         FROM order_items oi
+         LEFT JOIN products p ON p.id = oi.product_id
+         WHERE oi.order_id = ?`,
+        [Number(o.id)]
+      );
       return {
         id: Number(o.id),
         orderNumber: String(o.order_number),
@@ -514,17 +840,53 @@ storeRouter.get('/orders/mine', requireAuth, async (req, res) => {
         shippingAddress: JSON.parse(String(o.shipping_address_json || '{}')),
         notes: String(o.notes ?? ''),
         createdAt: String(o.created_at),
-        items: items.map((i) => ({
-          id: Number(i.id),
-          productId: Number(i.product_id),
-          productName: String(i.product_name),
-          productBrand: String(i.product_brand),
-          variantLabel: String(i.variant_label ?? ''),
-          quantity: Number(i.quantity),
-          unitPrice: Number(i.unit_price),
-          promoUnitPrice: i.promo_unit_price != null ? Number(i.promo_unit_price) : null,
-          lineTotal: Number(i.line_total),
-        })),
+        items: items.map((i) => {
+          let images: string[] = [];
+          try {
+            images = JSON.parse(String(i.images_json || '[]'));
+          } catch {
+            images = [];
+          }
+          const dto =
+            i.current_price != null
+              ? computeProductDTO(
+                  {
+                    id: i.product_id,
+                    slug: i.product_slug,
+                    name: i.product_name,
+                    brand: i.product_brand,
+                    category_id: i.category_id,
+                    short_description: '',
+                    description: '',
+                    price: i.current_price,
+                    promo_price: i.current_promo_price,
+                    stock: i.product_stock,
+                    images_json: i.images_json,
+                    specs_json: '{}',
+                    variants_json: i.variants_json,
+                    created_at: '',
+                  },
+                  activePromos,
+                  userAdj
+                )
+              : null;
+          return {
+            id: Number(i.id),
+            productId: Number(i.product_id),
+            productSlug: i.product_slug ? String(i.product_slug) : '',
+            productImage: images[0] || '/images/cat-paletas.jpg',
+            productName: String(i.product_name),
+            productBrand: String(i.product_brand),
+            variantLabel: String(i.variant_label ?? ''),
+            quantity: Number(i.quantity),
+            unitPrice: Number(i.unit_price),
+            promoUnitPrice: i.promo_unit_price != null ? Number(i.promo_unit_price) : null,
+            lineTotal: Number(i.line_total),
+            currentPrice: dto?.price ?? Number(i.unit_price),
+            currentEffectivePrice: dto?.effectivePrice ?? Number(i.promo_unit_price ?? i.unit_price),
+            maxStock: dto?.stock ?? 99,
+          };
+        }),
       };
     })
   );

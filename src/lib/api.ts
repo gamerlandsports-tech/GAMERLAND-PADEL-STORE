@@ -23,6 +23,7 @@ export function formatCurrency(amount: number, symbol = '$'): string {
 }
 
 export const ORDER_STATUS_LABELS: Record<string, { label: string; color: string }> = {
+  borrador: { label: 'Guardado (sin confirmar)', color: 'bg-slate-100 text-slate-700 border-slate-300' },
   pendiente: { label: 'Pendiente', color: 'bg-amber-100 text-amber-800 border-amber-200' },
   confirmado: { label: 'Confirmado', color: 'bg-blue-100 text-blue-800 border-blue-200' },
   en_preparacion: { label: 'En preparación', color: 'bg-indigo-100 text-indigo-800 border-indigo-200' },

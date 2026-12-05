@@ -14,17 +14,17 @@ export const authRouter = Router();
 
 const registerSchema = z
   .object({
-    firstName: z.string().trim().min(2, 'Ingresá tu nombre'),
-    lastName: z.string().trim().min(2, 'Ingresá tu apellido'),
     email: z.string().trim().email('Ingresá un correo electrónico válido').toLowerCase(),
     password: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres'),
     confirmPassword: z.string(),
-    phone: z.string().trim().min(6, 'Ingresá un celular de contacto válido'),
-    province: z.string().trim().min(2, 'Ingresá tu provincia'),
-    city: z.string().trim().min(2, 'Ingresá tu localidad'),
-    postalCode: z.string().trim().min(3, 'Ingresá el código postal'),
-    street: z.string().trim().min(2, 'Ingresá la calle'),
-    streetNumber: z.string().trim().min(1, 'Ingresá la altura/número'),
+    firstName: z.string().trim().optional().default(''),
+    lastName: z.string().trim().optional().default(''),
+    phone: z.string().trim().optional().default(''),
+    province: z.string().trim().optional().default(''),
+    city: z.string().trim().optional().default(''),
+    postalCode: z.string().trim().optional().default(''),
+    street: z.string().trim().optional().default(''),
+    streetNumber: z.string().trim().optional().default(''),
     floorApt: z.string().trim().optional().default(''),
     addressNotes: z.string().trim().optional().default(''),
     clubName: z.string().trim().optional().default(''),
@@ -38,6 +38,7 @@ const registerSchema = z
   });
 
 const profileUpdateSchema = z.object({
+  email: z.string().trim().email('Ingresá un correo electrónico válido').toLowerCase().optional(),
   firstName: z.string().trim().min(2, 'Ingresá tu nombre'),
   lastName: z.string().trim().min(2, 'Ingresá tu apellido'),
   phone: z.string().trim().min(6, 'Ingresá un celular válido'),
@@ -156,13 +157,27 @@ authRouter.put('/profile', requireAuth, async (req, res) => {
   }
 
   const d = parsed.data;
+  const nextEmail = d.email || req.user!.email;
+
+  if (nextEmail !== req.user!.email) {
+    const conflict = await dbGet('SELECT id FROM users WHERE email = ? AND id != ?', [
+      nextEmail,
+      req.user!.userId,
+    ]);
+    if (conflict) {
+      res.status(409).json({ error: 'Ese correo electrónico ya está en uso por otra cuenta.' });
+      return;
+    }
+  }
+
   await dbRun(
     `UPDATE users SET
-      first_name = ?, last_name = ?, phone = ?, province = ?, city = ?,
+      email = ?, first_name = ?, last_name = ?, phone = ?, province = ?, city = ?,
       postal_code = ?, street = ?, street_number = ?, floor_apt = ?,
       address_notes = ?, club_name = ?, updated_at = datetime('now')
     WHERE id = ?`,
     [
+      nextEmail,
       d.firstName,
       d.lastName,
       d.phone,
@@ -179,7 +194,15 @@ authRouter.put('/profile', requireAuth, async (req, res) => {
   );
 
   const row = (await dbGet('SELECT * FROM users WHERE id = ?', [req.user!.userId]))!;
-  res.json({ user: mapUserRow(row), message: 'Perfil actualizado correctamente.' });
+  const updatedUser = mapUserRow(row);
+  if (nextEmail !== req.user!.email) {
+    await setSessionCookie(req, res, {
+      userId: updatedUser.id,
+      role: updatedUser.role,
+      email: updatedUser.email,
+    });
+  }
+  res.json({ user: updatedUser, message: 'Perfil actualizado correctamente.' });
 });
 
 authRouter.post('/verify-email', async (req, res) => {

@@ -1,18 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
-import { Package, User as UserIcon, CheckCircle2, Clock, Save } from 'lucide-react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import {
+  Package,
+  User as UserIcon,
+  CheckCircle2,
+  Clock,
+  Save,
+  Plus,
+  Minus,
+  Trash2,
+  ShoppingCart,
+  AlertCircle,
+} from 'lucide-react';
 import { useStore } from '@/context/StoreContext';
 import { apiFetch, formatCurrency, ORDER_STATUS_LABELS } from '@/lib/api';
 import type { Order, User } from '@/types/store';
 
 export function AccountPage() {
-  const { user, authLoading, refreshUser, notify } = useStore();
+  const { user, authLoading, refreshUser, loadDraftIntoCart, notify } = useStore();
+  const navigate = useNavigate();
   const [tab, setTab] = useState<'orders' | 'profile'>('orders');
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingOrders, setLoadingOrders] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const [profile, setProfile] = useState({
+    email: '',
     firstName: '',
     lastName: '',
     phone: '',
@@ -26,9 +39,20 @@ export function AccountPage() {
     clubName: '',
   });
 
+  const fetchOrders = async () => {
+    setLoadingOrders(true);
+    try {
+      const res = await apiFetch<{ orders: Order[] }>('/api/store/orders/mine');
+      setOrders(res.orders);
+    } finally {
+      setLoadingOrders(false);
+    }
+  };
+
   useEffect(() => {
     if (user) {
       setProfile({
+        email: user.email,
         firstName: user.firstName,
         lastName: user.lastName,
         phone: user.phone,
@@ -41,19 +65,33 @@ export function AccountPage() {
         addressNotes: user.addressNotes,
         clubName: user.clubName,
       });
-      apiFetch<{ orders: Order[] }>('/api/store/orders/mine')
-        .then((res) => setOrders(res.orders))
-        .finally(() => setLoadingOrders(false));
+      fetchOrders();
     }
   }, [user]);
 
   if (authLoading) {
-    return <div className="max-w-4xl mx-auto px-4 py-16 text-center text-slate-500">Cargando cuenta...</div>;
+    return (
+      <div className="max-w-4xl mx-auto px-4 py-16 text-center text-slate-500">
+        Cargando cuenta...
+      </div>
+    );
   }
 
   if (!user) {
     return <Navigate to="/login?redirect=/cuenta" replace />;
   }
+
+  const isProfileComplete = Boolean(
+    user.email &&
+      user.firstName &&
+      user.lastName &&
+      user.phone &&
+      user.province &&
+      user.city &&
+      user.postalCode &&
+      user.street &&
+      user.streetNumber
+  );
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,12 +110,62 @@ export function AccountPage() {
     }
   };
 
+  const updateLocalDraftQty = (orderId: number, itemIndex: number, delta: number) => {
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== orderId) return o;
+        const nextItems = o.items
+          .map((item, idx) =>
+            idx === itemIndex ? { ...item, quantity: Math.max(0, item.quantity + delta) } : item
+          )
+          .filter((item) => item.quantity > 0);
+        return { ...o, items: nextItems };
+      })
+    );
+  };
+
+  const handleSaveDraftOrder = async (order: Order) => {
+    if (order.items.length === 0) {
+      notify('error', 'El pedido debe tener al menos 1 producto o podés eliminarlo.');
+      return;
+    }
+    try {
+      await apiFetch(`/api/store/orders/${order.id}/draft`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          items: order.items.map((i) => ({
+            productId: i.productId,
+            variantLabel: i.variantLabel,
+            quantity: i.quantity,
+          })),
+          notes: order.notes,
+          shippingAddress: order.shippingAddress,
+        }),
+      });
+      notify('success', `Pedido guardado #${order.orderNumber} actualizado.`);
+      await fetchOrders();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Error al actualizar pedido.');
+    }
+  };
+
+  const handleDeleteDraft = async (orderId: number) => {
+    if (!confirm('¿Eliminar este pedido guardado sin confirmar?')) return;
+    try {
+      await apiFetch(`/api/store/orders/${orderId}/draft`, { method: 'DELETE' });
+      notify('info', 'Pedido guardado eliminado.');
+      await fetchOrders();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'No se pudo eliminar.');
+    }
+  };
+
   return (
     <div className="max-w-5xl mx-auto px-4 py-10">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
           <h1 className="font-display font-bold text-3xl text-[#0B1528]">
-            Hola, {user.firstName} {user.lastName}
+            Hola, {user.firstName ? `${user.firstName} ${user.lastName}` : user.email}
           </h1>
           <div className="flex items-center flex-wrap gap-2.5 mt-1 text-sm text-slate-500">
             <span>{user.email}</span>
@@ -114,6 +202,24 @@ export function AccountPage() {
           </Link>
         )}
       </div>
+
+      {!isProfileComplete && (
+        <div className="mb-6 p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-amber-950">
+            <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <span>
+              <strong>Tu perfil está incompleto:</strong> Podés guardar pedidos sin confirmar cuando quieras, pero para confirmar y enviar un pedido vas a necesitar completar tu nombre, celular y domicilio de entrega.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTab('profile')}
+            className="px-3.5 py-1.5 rounded-xl bg-amber-900 text-white text-xs font-bold cursor-pointer"
+          >
+            Completar datos ahora
+          </button>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex gap-2 mb-6 border-b border-slate-200 pb-3">
@@ -157,14 +263,25 @@ export function AccountPage() {
             </div>
           ) : (
             orders.map((order) => {
+              const isDraft = order.status === 'borrador';
               const st = ORDER_STATUS_LABELS[order.status] ?? {
                 label: order.status,
                 color: 'bg-slate-100 text-slate-800',
               };
+              const liveDraftTotal = isDraft
+                ? order.items.reduce(
+                    (acc, i) =>
+                      acc + (i.currentEffectivePrice ?? i.promoUnitPrice ?? i.unitPrice) * i.quantity,
+                    0
+                  )
+                : order.total;
+
               return (
                 <div
                   key={order.id}
-                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4"
+                  className={`bg-white rounded-2xl border p-5 shadow-xs space-y-4 ${
+                    isDraft ? 'border-blue-300 bg-blue-50/20' : 'border-slate-200'
+                  }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                     <div>
@@ -180,28 +297,100 @@ export function AccountPage() {
                         {st.label}
                       </span>
                       <span className="font-display font-bold text-lg text-[#0B1528]">
-                        {formatCurrency(order.total)}
+                        {formatCurrency(liveDraftTotal)}
                       </span>
                     </div>
                   </div>
+
+                  {isDraft && (
+                    <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-950">
+                      Este pedido está guardado sin confirmar. Podés modificar cantidades, sumar más productos o completar tus datos cuando quieras enviarlo.
+                    </div>
+                  )}
+
                   <div className="divide-y divide-slate-100">
-                    {order.items.map((item) => (
-                      <div key={item.id} className="py-2 flex items-center justify-between text-sm">
-                        <div>
+                    {order.items.map((item, idx) => (
+                      <div key={item.id} className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm">
+                        <div className="min-w-0 flex-1">
                           <span className="font-semibold text-slate-900">{item.productName}</span>
                           {item.variantLabel && (
                             <span className="text-xs text-slate-500 ml-2">({item.variantLabel})</span>
                           )}
                           <p className="text-xs text-slate-500">
-                            {item.quantity} u. × {formatCurrency(item.promoUnitPrice ?? item.unitPrice)}
+                            {item.quantity} u. ×{' '}
+                            {formatCurrency(
+                              isDraft
+                                ? item.currentEffectivePrice ?? item.promoUnitPrice ?? item.unitPrice
+                                : item.promoUnitPrice ?? item.unitPrice
+                            )}
                           </p>
                         </div>
+
+                        {isDraft && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => updateLocalDraftQty(order.id, idx, -1)}
+                              className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 cursor-pointer"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="w-7 text-center text-xs font-bold">{item.quantity}</span>
+                            <button
+                              type="button"
+                              onClick={() => updateLocalDraftQty(order.id, idx, 1)}
+                              className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 cursor-pointer"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+
                         <span className="font-bold text-slate-800">
-                          {formatCurrency(item.lineTotal)}
+                          {formatCurrency(
+                            isDraft
+                              ? (item.currentEffectivePrice ?? item.promoUnitPrice ?? item.unitPrice) *
+                                  item.quantity
+                              : item.lineTotal
+                          )}
                         </span>
                       </div>
                     ))}
                   </div>
+
+                  {isDraft && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDraft(order.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Descartar borrador
+                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveDraftOrder(order)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          Guardar cambios
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            loadDraftIntoCart(order);
+                            navigate('/checkout');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-lime-400 hover:bg-lime-300 text-slate-950 text-xs font-bold cursor-pointer"
+                        >
+                          <ShoppingCart className="w-3.5 h-3.5" />
+                          Agregar productos / Confirmar
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -213,8 +402,20 @@ export function AccountPage() {
           className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 space-y-6"
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Correo electrónico *
+              </label>
+              <input
+                type="email"
+                required
+                value={profile.email}
+                onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+                className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+              />
+            </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Nombre</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Nombre *</label>
               <input
                 type="text"
                 required
@@ -224,7 +425,7 @@ export function AccountPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Apellido</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Apellido *</label>
               <input
                 type="text"
                 required
@@ -234,7 +435,7 @@ export function AccountPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Celular</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Celular *</label>
               <input
                 type="text"
                 required
@@ -255,7 +456,7 @@ export function AccountPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Provincia</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Provincia *</label>
               <input
                 type="text"
                 required
@@ -265,7 +466,7 @@ export function AccountPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Localidad</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Localidad *</label>
               <input
                 type="text"
                 required
@@ -275,7 +476,7 @@ export function AccountPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Código Postal</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Código Postal *</label>
               <input
                 type="text"
                 required
@@ -285,7 +486,7 @@ export function AccountPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Calle</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Calle *</label>
               <input
                 type="text"
                 required
@@ -295,7 +496,7 @@ export function AccountPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Número</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Número *</label>
               <input
                 type="text"
                 required

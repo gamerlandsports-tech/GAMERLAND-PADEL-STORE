@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { UserPlus, MapPin, Trophy, CheckCircle2, ArrowRight } from 'lucide-react';
+import {
+  UserPlus,
+  MapPin,
+  Trophy,
+  CheckCircle2,
+  ArrowRight,
+  Mail,
+  ChevronDown,
+  ChevronUp,
+} from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { useStore } from '@/context/StoreContext';
 import type { User } from '@/types/store';
@@ -9,12 +18,13 @@ export function RegisterPage() {
   const navigate = useNavigate();
   const { refreshUser, notify } = useStore();
 
+  const [showFullDetails, setShowFullDetails] = useState(false);
   const [form, setForm] = useState({
-    firstName: '',
-    lastName: '',
     email: '',
     password: '',
     confirmPassword: '',
+    firstName: '',
+    lastName: '',
     phone: '',
     province: '',
     city: '',
@@ -95,7 +105,7 @@ export function RegisterPage() {
           </p>
           <div className="p-4 rounded-2xl bg-[#F4F6F9] border border-slate-200 text-xs text-slate-600 mb-6">
             <p className="font-semibold text-slate-800 mb-2">
-              Confirmación directa de correo (entorno local sin SMTP externo):
+              Confirmación directa de correo:
             </p>
             <button
               type="button"
@@ -114,20 +124,20 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-10">
+    <div className="max-w-2xl mx-auto px-4 py-10">
       <div className="text-center mb-8">
         <span className="inline-block px-3 py-1 rounded-full bg-lime-400/25 text-[#0B1528] text-xs font-extrabold uppercase tracking-wider mb-2">
-          NUEVA CUENTA
+          REGISTRO RÁPIDO
         </span>
-        <h1 className="font-display font-bold text-3xl text-[#0B1528]">Creá tu cuenta de jugador</h1>
+        <h1 className="font-display font-bold text-3xl text-[#0B1528]">Creá tu cuenta</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Guardá tus datos de envío, seguí tus pedidos y vinculá tu club de pádel.
+          Podés registrarte solo con tu correo electrónico y completar tus datos de envío más adelante antes de confirmar un pedido.
         </p>
       </div>
 
       <form
         onSubmit={handleSubmit}
-        className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-8"
+        className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6"
       >
         {error && (
           <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-sm font-medium text-rose-700">
@@ -135,34 +145,14 @@ export function RegisterPage() {
           </div>
         )}
 
-        {/* Section 1: Personal Data */}
+        {/* Quick Email Registration */}
         <div>
           <h2 className="font-display font-bold text-lg text-[#0B1528] flex items-center gap-2 pb-3 border-b border-slate-100 mb-4">
-            <UserPlus className="w-5 h-5 text-[#1D63FF]" />
-            Datos personales
+            <Mail className="w-5 h-5 text-[#1D63FF]" />
+            Acceso con correo electrónico
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Nombre *</label>
-              <input
-                type="text"
-                required
-                value={form.firstName}
-                onChange={(e) => update('firstName', e.target.value)}
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Apellido *</label>
-              <input
-                type="text"
-                required
-                value={form.lastName}
-                onChange={(e) => update('lastName', e.target.value)}
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Correo electrónico *
               </label>
@@ -172,19 +162,6 @@ export function RegisterPage() {
                 value={form.email}
                 onChange={(e) => update('email', e.target.value)}
                 placeholder="ejemplo@correo.com"
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Celular de contacto *
-              </label>
-              <input
-                type="tel"
-                required
-                value={form.phone}
-                onChange={(e) => update('phone', e.target.value)}
-                placeholder="+54 9 11 ..."
                 className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
               />
             </div>
@@ -217,116 +194,161 @@ export function RegisterPage() {
           </div>
         </div>
 
-        {/* Section 2: Location */}
-        <div>
-          <h2 className="font-display font-bold text-lg text-[#0B1528] flex items-center gap-2 pb-3 border-b border-slate-100 mb-4">
-            <MapPin className="w-5 h-5 text-[#1D63FF]" />
-            Datos de ubicación
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Provincia *</label>
-              <input
-                type="text"
-                required
-                value={form.province}
-                onChange={(e) => update('province', e.target.value)}
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Localidad *</label>
-              <input
-                type="text"
-                required
-                value={form.city}
-                onChange={(e) => update('city', e.target.value)}
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Código postal *</label>
-              <input
-                type="text"
-                required
-                value={form.postalCode}
-                onChange={(e) => update('postalCode', e.target.value)}
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 mb-1">Calle *</label>
-              <input
-                type="text"
-                required
-                value={form.street}
-                onChange={(e) => update('street', e.target.value)}
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Número de domicilio *
-              </label>
-              <input
-                type="text"
-                required
-                value={form.streetNumber}
-                onChange={(e) => update('streetNumber', e.target.value)}
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Piso o departamento (opcional)
-              </label>
-              <input
-                type="text"
-                value={form.floorApt}
-                onChange={(e) => update('floorApt', e.target.value)}
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Dirección complementaria o referencias (opcional)
-              </label>
-              <input
-                type="text"
-                value={form.addressNotes}
-                onChange={(e) => update('addressNotes', e.target.value)}
-                placeholder="Entre calles, horario sugerido, portería..."
-                className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-              />
-            </div>
-          </div>
-        </div>
+        {/* Optional full profile section */}
+        <div className="rounded-2xl border border-slate-200 bg-[#F9FAFC] overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowFullDetails(!showFullDetails)}
+            className="w-full px-4 py-3.5 flex items-center justify-between text-left text-xs font-bold text-[#0B1528] hover:bg-slate-100/70 transition cursor-pointer"
+          >
+            <span>
+              Completar datos personales, dirección de envío y club ahora (opcional)
+            </span>
+            {showFullDetails ? (
+              <ChevronUp className="w-4 h-4 text-[#1D63FF]" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-[#1D63FF]" />
+            )}
+          </button>
 
-        {/* Section 3: Sports & Commercial Data */}
-        <div>
-          <h2 className="font-display font-bold text-lg text-[#0B1528] flex items-center gap-2 pb-3 border-b border-slate-100 mb-4">
-            <Trophy className="w-5 h-5 text-lime-600" />
-            Datos deportivos y comerciales
-          </h2>
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Nombre del club al que pertenece (opcional)
-            </label>
-            <input
-              type="text"
-              value={form.clubName}
-              onChange={(e) => update('clubName', e.target.value)}
-              placeholder="Ej: Club Atlético Pádel Norte"
-              className="w-full bg-[#F4F6F9] focus:bg-white border border-slate-200 focus:border-[#1D63FF] rounded-xl px-3.5 py-2.5 text-sm outline-none"
-            />
-            <p className="text-xs text-slate-500 mt-1.5">
-              Indicá tu club para acceder próximamente a beneficios especiales para socios, profesores y distribuidores.
-            </p>
-          </div>
+          {showFullDetails && (
+            <div className="p-5 pt-2 space-y-6 border-t border-slate-200 bg-white">
+              <div>
+                <h3 className="font-display font-bold text-sm text-[#0B1528] flex items-center gap-2 mb-3">
+                  <UserPlus className="w-4 h-4 text-[#1D63FF]" />
+                  Datos personales
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Nombre</label>
+                    <input
+                      type="text"
+                      value={form.firstName}
+                      onChange={(e) => update('firstName', e.target.value)}
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Apellido</label>
+                    <input
+                      type="text"
+                      value={form.lastName}
+                      onChange={(e) => update('lastName', e.target.value)}
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Celular de contacto
+                    </label>
+                    <input
+                      type="tel"
+                      value={form.phone}
+                      onChange={(e) => update('phone', e.target.value)}
+                      placeholder="+54 9 11 ..."
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="font-display font-bold text-sm text-[#0B1528] flex items-center gap-2 mb-3">
+                  <MapPin className="w-4 h-4 text-[#1D63FF]" />
+                  Datos de ubicación
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Provincia</label>
+                    <input
+                      type="text"
+                      value={form.province}
+                      onChange={(e) => update('province', e.target.value)}
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Localidad</label>
+                    <input
+                      type="text"
+                      value={form.city}
+                      onChange={(e) => update('city', e.target.value)}
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Código postal
+                    </label>
+                    <input
+                      type="text"
+                      value={form.postalCode}
+                      onChange={(e) => update('postalCode', e.target.value)}
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Calle</label>
+                    <input
+                      type="text"
+                      value={form.street}
+                      onChange={(e) => update('street', e.target.value)}
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Número</label>
+                    <input
+                      type="text"
+                      value={form.streetNumber}
+                      onChange={(e) => update('streetNumber', e.target.value)}
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Piso / Depto
+                    </label>
+                    <input
+                      type="text"
+                      value={form.floorApt}
+                      onChange={(e) => update('floorApt', e.target.value)}
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Referencias
+                    </label>
+                    <input
+                      type="text"
+                      value={form.addressNotes}
+                      onChange={(e) => update('addressNotes', e.target.value)}
+                      className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="font-display font-bold text-sm text-[#0B1528] flex items-center gap-2 mb-2">
+                  <Trophy className="w-4 h-4 text-lime-600" />
+                  Club al que pertenece (opcional)
+                </h3>
+                <input
+                  type="text"
+                  value={form.clubName}
+                  onChange={(e) => update('clubName', e.target.value)}
+                  placeholder="Ej: Club Atlético Pádel Norte"
+                  className="w-full bg-[#F4F6F9] border border-slate-200 rounded-xl px-3.5 py-2 text-sm"
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Terms & Submit */}
-        <div className="pt-4 border-t border-slate-100 space-y-5">
+        <div className="pt-2 space-y-5">
           <label className="flex items-start gap-2.5 cursor-pointer text-sm text-slate-700">
             <input
               type="checkbox"
@@ -350,7 +372,7 @@ export function RegisterPage() {
             disabled={submitting}
             className="w-full py-3.5 rounded-xl bg-[#0B1528] hover:bg-[#1D63FF] text-white font-display font-bold text-base inline-flex items-center justify-center gap-2 shadow-lg transition cursor-pointer"
           >
-            {submitting ? 'Registrando cuenta...' : 'Crear mi cuenta'}
+            {submitting ? 'Registrando cuenta...' : 'Registrarme con mi correo'}
             <ArrowRight className="w-4 h-4 text-lime-400" />
           </button>
 

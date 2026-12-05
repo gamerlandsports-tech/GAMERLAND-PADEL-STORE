@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { apiFetch } from '@/lib/api';
-import type { CartItem, Product, StoreBootstrap, User } from '@/types/store';
+import type { CartItem, Order, Product, StoreBootstrap, User } from '@/types/store';
 
 interface ToastMessage {
   id: string;
@@ -24,6 +24,9 @@ interface StoreContextValue {
   updateCartQuantity: (productId: number, variantLabel: string, quantity: number) => void;
   removeFromCart: (productId: number, variantLabel: string) => void;
   clearCart: () => void;
+  activeDraftId: number | null;
+  setActiveDraftId: (id: number | null) => void;
+  loadDraftIntoCart: (order: Order) => void;
   refreshUser: () => Promise<void>;
   refreshBootstrap: () => Promise<void>;
   logout: () => Promise<void>;
@@ -39,6 +42,7 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 const CART_STORAGE_KEY = 'gamerland_padel_cart_v1';
+const DRAFT_ID_STORAGE_KEY = 'gamerland_padel_draft_id_v1';
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -49,6 +53,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [adminEditMode, setAdminEditMode] = useState(false);
   const [previewAsVisitor, setPreviewAsVisitor] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [activeDraftId, setActiveDraftId] = useState<number | null>(() => {
+    try {
+      const saved = localStorage.getItem(DRAFT_ID_STORAGE_KEY);
+      return saved ? Number(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      if (activeDraftId) localStorage.setItem(DRAFT_ID_STORAGE_KEY, String(activeDraftId));
+      else localStorage.removeItem(DRAFT_ID_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, [activeDraftId]);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -251,7 +272,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
-  const clearCart = useCallback(() => setCart([]), []);
+  const clearCart = useCallback(() => {
+    setCart([]);
+    setActiveDraftId(null);
+  }, []);
+
+  const loadDraftIntoCart = useCallback(
+    (order: Order) => {
+      const nextCart: CartItem[] = order.items.map((i) => ({
+        productId: i.productId,
+        slug: i.productSlug || String(i.productId),
+        name: i.productName,
+        brand: i.productBrand,
+        image: i.productImage || '/images/cat-paletas.jpg',
+        price: i.currentPrice ?? i.unitPrice,
+        effectivePrice: i.currentEffectivePrice ?? i.promoUnitPrice ?? i.unitPrice,
+        variantLabel: i.variantLabel,
+        quantity: i.quantity,
+        maxStock: i.maxStock ?? 99,
+      }));
+      setCart(nextCart);
+      setActiveDraftId(order.id);
+      notify('info', `Pedido guardado #${order.orderNumber} cargado para editar o confirmar.`);
+    },
+    [notify]
+  );
 
   const cartCount = useMemo(() => cart.reduce((acc, i) => acc + i.quantity, 0), [cart]);
   const cartSubtotal = useMemo(
@@ -284,6 +329,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         updateCartQuantity,
         removeFromCart,
         clearCart,
+        activeDraftId,
+        setActiveDraftId,
+        loadDraftIntoCart,
         refreshUser,
         refreshBootstrap,
         logout,

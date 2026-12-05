@@ -283,7 +283,9 @@ export function Navbar() {
                   className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F4F6F9] hover:bg-slate-200/70 text-slate-900 text-sm font-medium transition"
                 >
                   <UserIcon className="w-4 h-4 text-[#1D63FF]" />
-                  <span className="hidden sm:inline max-w-[120px] truncate">{user.firstName}</span>
+                  <span className="hidden sm:inline max-w-[120px] truncate">
+                    {user.firstName || user.email.split('@')[0]}
+                  </span>
                 </Link>
                 <button
                   type="button"
@@ -397,7 +399,7 @@ export function Navbar() {
                 onClick={() => setMobileMenuOpen(false)}
                 className="text-xs font-semibold text-slate-700"
               >
-                Mi cuenta ({user.firstName})
+                Mi cuenta ({user.firstName || user.email.split('@')[0]})
               </Link>
             ) : (
               <Link

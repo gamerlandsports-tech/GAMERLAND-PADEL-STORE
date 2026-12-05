@@ -87,7 +87,7 @@ adminRouter.get('/stats', async (_req, res) => {
     dbGet<{ c: number }>('SELECT COUNT(*) as c FROM products WHERE is_active = 1'),
     dbGet<{ c: number }>('SELECT COUNT(*) as c FROM products WHERE is_sample = 1'),
     dbGet<{ count: number; revenue: number }>(
-      'SELECT COUNT(*) as count, COALESCE(SUM(total), 0) as revenue FROM orders'
+      "SELECT COUNT(*) as count, COALESCE(SUM(total), 0) as revenue FROM orders WHERE status != 'borrador'"
     ),
     dbGet<{ c: number }>("SELECT COUNT(*) as c FROM orders WHERE status = 'pendiente'"),
     dbAll(
@@ -734,7 +734,7 @@ adminRouter.get('/orders', async (req, res) => {
     SELECT o.*, u.first_name, u.last_name, u.email, u.phone
     FROM orders o
     JOIN users u ON o.user_id = u.id
-    ${status ? 'WHERE o.status = ?' : ''}
+    ${status ? 'WHERE o.status = ?' : "WHERE o.status != 'borrador'"}
     ORDER BY o.id DESC
   `;
   const rows = await dbAll(sql, status ? [status] : []);

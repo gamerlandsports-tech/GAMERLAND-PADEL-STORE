@@ -135,6 +135,8 @@ export interface CartItem {
 export interface OrderItem {
   id: number;
   productId: number;
+  productSlug?: string;
+  productImage?: string;
   productName: string;
   productBrand: string;
   variantLabel: string;
@@ -142,6 +144,9 @@ export interface OrderItem {
   unitPrice: number;
   promoUnitPrice: number | null;
   lineTotal: number;
+  currentPrice?: number;
+  currentEffectivePrice?: number;
+  maxStock?: number;
 }
 
 export interface Order {
