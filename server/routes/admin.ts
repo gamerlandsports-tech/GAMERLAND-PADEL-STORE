@@ -161,6 +161,8 @@ const productSchema = z.object({
   isNewArrival: z.boolean().default(false),
   isRecommended: z.boolean().default(false),
   isActive: z.boolean().default(true),
+  packUnits: z.number().int().min(1).max(1000).default(1),
+  allowLooseUnits: z.boolean().default(false),
 });
 
 adminRouter.post('/products', async (req, res) => {
@@ -191,8 +193,9 @@ adminRouter.post('/products', async (req, res) => {
     `INSERT INTO products (
       slug, sku, name, brand, category_id, subcategory_id, short_description, description,
       price, promo_price, stock, images_json, specs_json, variants_json,
-      is_featured, is_best_seller, is_new_arrival, is_recommended, is_active, is_sample
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      is_featured, is_best_seller, is_new_arrival, is_recommended, is_active, is_sample,
+      pack_units, allow_loose_units
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
     [
       slug,
       sku,
@@ -213,6 +216,8 @@ adminRouter.post('/products', async (req, res) => {
       d.isNewArrival ? 1 : 0,
       d.isRecommended ? 1 : 0,
       d.isActive ? 1 : 0,
+      d.packUnits,
+      d.allowLooseUnits ? 1 : 0,
     ]
   );
 
@@ -233,7 +238,7 @@ adminRouter.put('/products/:id', async (req, res) => {
       short_description = ?, description = ?, price = ?, promo_price = ?, stock = ?,
       images_json = ?, specs_json = ?, variants_json = ?,
       is_featured = ?, is_best_seller = ?, is_new_arrival = ?, is_recommended = ?,
-      is_active = ?, is_sample = 0
+      is_active = ?, is_sample = 0, pack_units = ?, allow_loose_units = ?
     WHERE id = ?`,
     [
       d.sku || `GL-${id}`,
@@ -254,6 +259,8 @@ adminRouter.put('/products/:id', async (req, res) => {
       d.isNewArrival ? 1 : 0,
       d.isRecommended ? 1 : 0,
       d.isActive ? 1 : 0,
+      d.packUnits,
+      d.allowLooseUnits ? 1 : 0,
       id,
     ]
   );
@@ -766,8 +773,10 @@ adminRouter.get('/orders', async (req, res) => {
           productBrand: String(i.product_brand),
           variantLabel: String(i.variant_label ?? ''),
           quantity: Number(i.quantity),
+          looseQuantity: Number(i.loose_quantity ?? 0),
           unitPrice: Number(i.unit_price),
           promoUnitPrice: i.promo_unit_price != null ? Number(i.promo_unit_price) : null,
+          looseUnitPrice: i.loose_unit_price != null ? Number(i.loose_unit_price) : null,
           lineTotal: Number(i.line_total),
         })),
       };

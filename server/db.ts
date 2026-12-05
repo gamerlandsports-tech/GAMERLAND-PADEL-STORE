@@ -286,6 +286,8 @@ async function initDatabaseInternal(): Promise<void> {
       is_recommended INTEGER NOT NULL DEFAULT 0,
       is_active INTEGER NOT NULL DEFAULT 1,
       is_sample INTEGER NOT NULL DEFAULT 0,
+      pack_units INTEGER NOT NULL DEFAULT 1,
+      allow_loose_units INTEGER NOT NULL DEFAULT 0,
       sales_count INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     )`,
@@ -339,6 +341,8 @@ async function initDatabaseInternal(): Promise<void> {
       quantity INTEGER NOT NULL,
       unit_price REAL NOT NULL,
       promo_unit_price REAL,
+      loose_quantity INTEGER NOT NULL DEFAULT 0,
+      loose_unit_price REAL,
       line_total REAL NOT NULL
     )`,
     `CREATE TABLE IF NOT EXISTS store_settings (
@@ -357,6 +361,22 @@ async function initDatabaseInternal(): Promise<void> {
   }
   if (!userCols.some((c) => c.name === 'pricing_label')) {
     await dbRun("ALTER TABLE users ADD COLUMN pricing_label TEXT NOT NULL DEFAULT ''");
+  }
+
+  const prodCols = await dbAll<{ name: string }>('PRAGMA table_info(products)');
+  if (!prodCols.some((c) => c.name === 'pack_units')) {
+    await dbRun('ALTER TABLE products ADD COLUMN pack_units INTEGER NOT NULL DEFAULT 1');
+  }
+  if (!prodCols.some((c) => c.name === 'allow_loose_units')) {
+    await dbRun('ALTER TABLE products ADD COLUMN allow_loose_units INTEGER NOT NULL DEFAULT 0');
+  }
+
+  const oiCols = await dbAll<{ name: string }>('PRAGMA table_info(order_items)');
+  if (!oiCols.some((c) => c.name === 'loose_quantity')) {
+    await dbRun('ALTER TABLE order_items ADD COLUMN loose_quantity INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!oiCols.some((c) => c.name === 'loose_unit_price')) {
+    await dbRun('ALTER TABLE order_items ADD COLUMN loose_unit_price REAL');
   }
 
   await seedInitialData();

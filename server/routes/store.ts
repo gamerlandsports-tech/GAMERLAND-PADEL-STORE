@@ -306,6 +306,10 @@ storeRouter.post('/cart-sync', async (req, res) => {
         productId: dto.id,
         price: dto.price,
         effectivePrice: dto.effectivePrice,
+        packUnits: dto.packUnits,
+        allowLooseUnits: dto.allowLooseUnits,
+        looseUnitPrice: dto.looseUnitPrice,
+        looseBasePrice: dto.looseBasePrice,
         stock: dto.stock,
         variants: dto.variants,
       };
@@ -313,11 +317,16 @@ storeRouter.post('/cart-sync', async (req, res) => {
   });
 });
 
-const orderItemInputSchema = z.object({
-  productId: z.number().int().positive(),
-  variantLabel: z.string().optional().default(''),
-  quantity: z.number().int().positive().max(99),
-});
+const orderItemInputSchema = z
+  .object({
+    productId: z.number().int().positive(),
+    variantLabel: z.string().optional().default(''),
+    quantity: z.number().int().min(0).max(99),
+    looseQuantity: z.number().int().min(0).max(999).optional().default(0),
+  })
+  .refine((i) => i.quantity + i.looseQuantity > 0, {
+    message: 'Cada producto debe tener al menos 1 unidad.',
+  });
 
 const draftOrderSchema = z.object({
   draftOrderId: z.number().int().positive().optional(),
@@ -377,11 +386,14 @@ async function prepareOrderItems(
     productBrand: string;
     variantLabel: string;
     quantity: number;
+    looseQuantity: number;
     unitPrice: number;
     promoUnitPrice: number | null;
+    looseUnitPrice: number | null;
     lineTotal: number;
     variants: ProductVariant[];
     currentStock: number;
+    stockUnitsNeeded: number;
   }[] = [];
 
   for (const reqItem of items) {
@@ -396,6 +408,15 @@ async function prepareOrderItems(
     const updatedVariants = dto.variants.map((v) => ({ ...v }));
     let matchedVariant: ProductVariant | undefined;
 
+    const looseQty = reqItem.looseQuantity ?? 0;
+    if (looseQty > 0 && !dto.allowLooseUnits) {
+      throw new Error(`"${dto.name}" no admite unidades sueltas.`);
+    }
+
+    const stockUnitsNeeded =
+      reqItem.quantity +
+      (looseQty > 0 ? (dto.packUnits === 1 ? looseQty : Math.max(1, Math.floor(looseQty / dto.packUnits))) : 0);
+
     if (reqItem.variantLabel && updatedVariants.length > 0) {
       const vIdx = updatedVariants.findIndex((v) => v.label === reqItem.variantLabel);
       if (vIdx === -1) {
@@ -403,7 +424,7 @@ async function prepareOrderItems(
       }
       matchedVariant = updatedVariants[vIdx];
       if (checkStock) {
-        if (dto.stock < reqItem.quantity) {
+        if (dto.stock < stockUnitsNeeded) {
           throw new Error(
             `Stock insuficiente para "${dto.name}". Disponible: ${dto.stock} unidad(es).`
           );
@@ -415,7 +436,7 @@ async function prepareOrderItems(
         }
         updatedVariants[vIdx].stock -= reqItem.quantity;
       }
-    } else if (checkStock && dto.stock < reqItem.quantity) {
+    } else if (checkStock && dto.stock < stockUnitsNeeded) {
       throw new Error(
         `Stock insuficiente para "${dto.name}". Disponible: ${dto.stock} unidad(es).`
       );
@@ -423,9 +444,14 @@ async function prepareOrderItems(
 
     const unitPrice = matchedVariant?.basePrice ?? dto.price;
     const effectiveUnit = matchedVariant?.effectivePrice ?? dto.effectivePrice;
-    const lineTotal = effectiveUnit * reqItem.quantity;
-    subtotal += unitPrice * reqItem.quantity;
-    discountTotal += (unitPrice - effectiveUnit) * reqItem.quantity;
+    const looseUnitEffective = looseQty > 0 ? dto.looseUnitPrice : null;
+    const looseUnitBase = looseQty > 0 ? dto.looseBasePrice : 0;
+
+    const lineTotal = effectiveUnit * reqItem.quantity + (looseUnitEffective ?? 0) * looseQty;
+    subtotal += unitPrice * reqItem.quantity + looseUnitBase * looseQty;
+    discountTotal +=
+      (unitPrice - effectiveUnit) * reqItem.quantity +
+      (looseUnitBase - (looseUnitEffective ?? 0)) * looseQty;
 
     preparedItems.push({
       productId: dto.id,
@@ -433,11 +459,14 @@ async function prepareOrderItems(
       productBrand: dto.brand,
       variantLabel: reqItem.variantLabel,
       quantity: reqItem.quantity,
+      looseQuantity: looseQty,
       unitPrice,
       promoUnitPrice: effectiveUnit < unitPrice ? effectiveUnit : null,
+      looseUnitPrice: looseUnitEffective,
       lineTotal,
       variants: updatedVariants,
       currentStock: dto.stock,
+      stockUnitsNeeded,
     });
   }
 
@@ -524,8 +553,8 @@ storeRouter.post('/orders/draft', requireAuth, async (req, res) => {
         await tx.run(
           `INSERT INTO order_items (
             order_id, product_id, product_name, product_brand, variant_label,
-            quantity, unit_price, promo_unit_price, line_total
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            quantity, loose_quantity, unit_price, promo_unit_price, loose_unit_price, line_total
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             orderId,
             item.productId,
@@ -533,8 +562,10 @@ storeRouter.post('/orders/draft', requireAuth, async (req, res) => {
             item.productBrand,
             item.variantLabel,
             item.quantity,
+            item.looseQuantity,
             item.unitPrice,
             item.promoUnitPrice,
+            item.looseUnitPrice,
             item.lineTotal,
           ]
         );
@@ -603,8 +634,8 @@ storeRouter.put('/orders/:id/draft', requireAuth, async (req, res) => {
         await tx.run(
           `INSERT INTO order_items (
             order_id, product_id, product_name, product_brand, variant_label,
-            quantity, unit_price, promo_unit_price, line_total
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            quantity, loose_quantity, unit_price, promo_unit_price, loose_unit_price, line_total
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             id,
             item.productId,
@@ -612,8 +643,10 @@ storeRouter.put('/orders/:id/draft', requireAuth, async (req, res) => {
             item.productBrand,
             item.variantLabel,
             item.quantity,
+            item.looseQuantity,
             item.unitPrice,
             item.promoUnitPrice,
+            item.looseUnitPrice,
             item.lineTotal,
           ]
         );
@@ -743,8 +776,8 @@ storeRouter.post('/orders', requireAuth, async (req, res) => {
         await tx.run(
           `INSERT INTO order_items (
             order_id, product_id, product_name, product_brand, variant_label,
-            quantity, unit_price, promo_unit_price, line_total
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            quantity, loose_quantity, unit_price, promo_unit_price, loose_unit_price, line_total
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             orderId,
             item.productId,
@@ -752,8 +785,10 @@ storeRouter.post('/orders', requireAuth, async (req, res) => {
             item.productBrand,
             item.variantLabel,
             item.quantity,
+            item.looseQuantity,
             item.unitPrice,
             item.promoUnitPrice,
+            item.looseUnitPrice,
             item.lineTotal,
           ]
         );
@@ -762,7 +797,7 @@ storeRouter.post('/orders', requireAuth, async (req, res) => {
            SET stock = ?, variants_json = ?, sales_count = sales_count + ?
            WHERE id = ?`,
           [
-            item.currentStock - item.quantity,
+            Math.max(0, item.currentStock - item.stockUnitsNeeded),
             JSON.stringify(
               item.variants.map(({ id, label, type, stock, price }) => ({
                 id,
@@ -772,7 +807,7 @@ storeRouter.post('/orders', requireAuth, async (req, res) => {
                 ...(price != null ? { price } : {}),
               }))
             ),
-            item.quantity,
+            Math.max(1, item.quantity),
             item.productId,
           ]
         );
@@ -893,11 +928,17 @@ storeRouter.get('/orders/mine', requireAuth, async (req, res) => {
             productBrand: String(i.product_brand),
             variantLabel: String(i.variant_label ?? ''),
             quantity: Number(i.quantity),
+            looseQuantity: Number(i.loose_quantity ?? 0),
             unitPrice: Number(i.unit_price),
             promoUnitPrice: i.promo_unit_price != null ? Number(i.promo_unit_price) : null,
+            looseUnitPrice: i.loose_unit_price != null ? Number(i.loose_unit_price) : null,
             lineTotal: Number(i.line_total),
             currentPrice: dto?.price ?? Number(i.unit_price),
             currentEffectivePrice: dto?.effectivePrice ?? Number(i.promo_unit_price ?? i.unit_price),
+            packUnits: dto?.packUnits ?? 1,
+            allowLooseUnits: dto?.allowLooseUnits ?? false,
+            currentLooseUnitPrice: dto?.looseUnitPrice ?? Number(i.loose_unit_price ?? 0),
+            currentLooseBasePrice: dto?.looseBasePrice ?? Number(i.loose_unit_price ?? 0),
             maxStock: dto?.stock ?? 99,
           };
         }),

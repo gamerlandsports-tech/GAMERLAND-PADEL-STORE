@@ -201,6 +201,7 @@ export function CheckoutPage() {
             productId: i.productId,
             variantLabel: i.variantLabel,
             quantity: i.quantity,
+            looseQuantity: i.looseQuantity || 0,
           })),
           notes,
           shippingAddress: shipping,
@@ -241,6 +242,7 @@ export function CheckoutPage() {
             productId: i.productId,
             variantLabel: i.variantLabel,
             quantity: i.quantity,
+            looseQuantity: i.looseQuantity || 0,
           })),
           notes,
           shippingAddress: shipping,
@@ -456,10 +458,16 @@ export function CheckoutPage() {
                     <p className="font-semibold">{item.name}</p>
                     <p className="text-xs text-slate-400">
                       {item.quantity} u. {item.variantLabel ? `· ${item.variantLabel}` : ''}
+                      {(item.looseQuantity || 0) > 0
+                        ? ` + ${item.looseQuantity} unid. suelta(s) (${formatCurrency(item.looseUnitPrice)} c/u)`
+                        : ''}
                     </p>
                   </div>
                   <span className="font-bold shrink-0">
-                    {formatCurrency(item.effectivePrice * item.quantity)}
+                    {formatCurrency(
+                      item.effectivePrice * item.quantity +
+                        item.looseUnitPrice * (item.looseQuantity || 0)
+                    )}
                   </span>
                 </div>
               ))}

@@ -22,6 +22,7 @@ interface StoreContextValue {
   setIsCartOpen: (open: boolean) => void;
   addToCart: (product: Product, quantity?: number, variantLabel?: string) => boolean;
   updateCartQuantity: (productId: number, variantLabel: string, quantity: number) => void;
+  updateCartLooseQuantity: (productId: number, variantLabel: string, looseQuantity: number) => void;
   removeFromCart: (productId: number, variantLabel: string) => void;
   clearCart: () => void;
   activeDraftId: number | null;
@@ -74,7 +75,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = localStorage.getItem(CART_STORAGE_KEY);
-      return saved ? (JSON.parse(saved) as CartItem[]) : [];
+      if (!saved) return [];
+      const parsed = JSON.parse(saved) as Partial<CartItem>[];
+      return parsed.map((i) => ({
+        productId: Number(i.productId),
+        slug: String(i.slug ?? ''),
+        name: String(i.name ?? ''),
+        brand: String(i.brand ?? ''),
+        image: String(i.image ?? '/images/cat-paletas.jpg'),
+        price: Number(i.price ?? 0),
+        effectivePrice: Number(i.effectivePrice ?? 0),
+        variantLabel: String(i.variantLabel ?? ''),
+        quantity: Number(i.quantity ?? 1),
+        looseQuantity: Number(i.looseQuantity ?? 0),
+        packUnits: Number(i.packUnits ?? 1),
+        allowLooseUnits: Boolean(i.allowLooseUnits),
+        looseUnitPrice: Number(i.looseUnitPrice ?? 0),
+        looseBasePrice: Number(i.looseBasePrice ?? i.looseUnitPrice ?? 0),
+        maxStock: Number(i.maxStock ?? 99),
+      }));
     } catch {
       return [];
     }
@@ -141,6 +160,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         productId: number;
         price: number;
         effectivePrice: number;
+        packUnits: number;
+        allowLooseUnits: boolean;
+        looseUnitPrice: number;
+        looseBasePrice: number;
         stock: number;
         variants: { label: string; stock: number; basePrice?: number; effectivePrice?: number }[];
       }[];
@@ -160,6 +183,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ...item,
               price: vObj?.basePrice ?? fresh.price,
               effectivePrice: vObj?.effectivePrice ?? fresh.effectivePrice,
+              packUnits: fresh.packUnits,
+              allowLooseUnits: fresh.allowLooseUnits,
+              looseUnitPrice: fresh.looseUnitPrice,
+              looseBasePrice: fresh.looseBasePrice,
               maxStock,
             };
           })
@@ -209,6 +236,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             quantity: nextQty,
             price: unitBasePrice,
             effectivePrice: unitEffectivePrice,
+            packUnits: product.packUnits,
+            allowLooseUnits: product.allowLooseUnits,
+            looseUnitPrice: product.looseUnitPrice,
+            looseBasePrice: product.looseBasePrice,
             maxStock,
           };
           return copy;
@@ -229,6 +260,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             effectivePrice: unitEffectivePrice,
             variantLabel: chosenVariant,
             quantity,
+            looseQuantity: 0,
+            packUnits: product.packUnits,
+            allowLooseUnits: product.allowLooseUnits,
+            looseUnitPrice: product.looseUnitPrice,
+            looseBasePrice: product.looseBasePrice,
             maxStock,
           },
         ];
@@ -246,26 +282,40 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const updateCartQuantity = useCallback(
     (productId: number, variantLabel: string, quantity: number) => {
-      if (quantity <= 0) {
-        setCart((prev) =>
-          prev.filter((i) => !(i.productId === productId && i.variantLabel === variantLabel))
-        );
-        return;
-      }
+      const nextQty = Math.max(0, quantity);
       setCart((prev) =>
-        prev.map((item) => {
-          if (item.productId === productId && item.variantLabel === variantLabel) {
-            if (quantity > item.maxStock) {
-              notify('error', `Stock máximo disponible: ${item.maxStock}.`);
-              return item;
+        prev
+          .map((item) => {
+            if (item.productId === productId && item.variantLabel === variantLabel) {
+              if (nextQty > item.maxStock) {
+                notify('error', `Stock máximo disponible: ${item.maxStock}.`);
+                return item;
+              }
+              return { ...item, quantity: nextQty };
             }
-            return { ...item, quantity };
-          }
-          return item;
-        })
+            return item;
+          })
+          .filter((item) => item.quantity + item.looseQuantity > 0)
       );
     },
     [notify]
+  );
+
+  const updateCartLooseQuantity = useCallback(
+    (productId: number, variantLabel: string, looseQuantity: number) => {
+      const nextLoose = Math.max(0, looseQuantity);
+      setCart((prev) =>
+        prev
+          .map((item) => {
+            if (item.productId === productId && item.variantLabel === variantLabel) {
+              return { ...item, looseQuantity: nextLoose };
+            }
+            return item;
+          })
+          .filter((item) => item.quantity + item.looseQuantity > 0)
+      );
+    },
+    []
   );
 
   const removeFromCart = useCallback((productId: number, variantLabel: string) => {
@@ -291,6 +341,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         effectivePrice: i.currentEffectivePrice ?? i.promoUnitPrice ?? i.unitPrice,
         variantLabel: i.variantLabel,
         quantity: i.quantity,
+        looseQuantity: i.looseQuantity ?? 0,
+        packUnits: i.packUnits ?? 1,
+        allowLooseUnits: Boolean(i.allowLooseUnits),
+        looseUnitPrice: i.currentLooseUnitPrice ?? i.looseUnitPrice ?? 0,
+        looseBasePrice: i.currentLooseBasePrice ?? i.looseUnitPrice ?? 0,
         maxStock: i.maxStock ?? 99,
       }));
       setCart(nextCart);
@@ -300,13 +355,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [notify]
   );
 
-  const cartCount = useMemo(() => cart.reduce((acc, i) => acc + i.quantity, 0), [cart]);
+  const cartCount = useMemo(
+    () => cart.reduce((acc, i) => acc + i.quantity + (i.looseQuantity || 0), 0),
+    [cart]
+  );
   const cartSubtotal = useMemo(
-    () => cart.reduce((acc, i) => acc + i.price * i.quantity, 0),
+    () =>
+      cart.reduce(
+        (acc, i) =>
+          acc + i.price * i.quantity + (i.looseBasePrice || i.looseUnitPrice) * (i.looseQuantity || 0),
+        0
+      ),
     [cart]
   );
   const cartTotal = useMemo(
-    () => cart.reduce((acc, i) => acc + i.effectivePrice * i.quantity, 0),
+    () =>
+      cart.reduce(
+        (acc, i) =>
+          acc + i.effectivePrice * i.quantity + i.looseUnitPrice * (i.looseQuantity || 0),
+        0
+      ),
     [cart]
   );
   const cartDiscountTotal = cartSubtotal - cartTotal;
@@ -329,6 +397,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setIsCartOpen,
         addToCart,
         updateCartQuantity,
+        updateCartLooseQuantity,
         removeFromCart,
         clearCart,
         activeDraftId,

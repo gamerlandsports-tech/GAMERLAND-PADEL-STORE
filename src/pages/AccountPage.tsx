@@ -137,6 +137,7 @@ export function AccountPage() {
             productId: i.productId,
             variantLabel: i.variantLabel,
             quantity: i.quantity,
+            looseQuantity: i.looseQuantity ?? 0,
           })),
           notes: order.notes,
           shippingAddress: order.shippingAddress,
@@ -323,6 +324,12 @@ export function AccountPage() {
                                 ? item.currentEffectivePrice ?? item.promoUnitPrice ?? item.unitPrice
                                 : item.promoUnitPrice ?? item.unitPrice
                             )}
+                            {(item.looseQuantity ?? 0) > 0 &&
+                              ` + ${item.looseQuantity} suelta(s) × ${formatCurrency(
+                                isDraft
+                                  ? item.currentLooseUnitPrice ?? item.looseUnitPrice ?? 0
+                                  : item.looseUnitPrice ?? 0
+                              )}`}
                           </p>
                         </div>
 

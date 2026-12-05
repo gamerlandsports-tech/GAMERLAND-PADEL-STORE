@@ -105,6 +105,10 @@ export interface Product {
   isRecommended: boolean;
   isActive: boolean;
   isSample: boolean;
+  packUnits: number;
+  allowLooseUnits: boolean;
+  looseUnitPrice: number;
+  looseBasePrice: number;
   salesCount: number;
   createdAt: string;
 }
@@ -134,6 +138,11 @@ export interface CartItem {
   effectivePrice: number;
   variantLabel: string;
   quantity: number;
+  looseQuantity: number;
+  packUnits: number;
+  allowLooseUnits: boolean;
+  looseUnitPrice: number;
+  looseBasePrice: number;
   maxStock: number;
 }
 
@@ -146,11 +155,17 @@ export interface OrderItem {
   productBrand: string;
   variantLabel: string;
   quantity: number;
+  looseQuantity?: number;
   unitPrice: number;
   promoUnitPrice: number | null;
+  looseUnitPrice?: number | null;
   lineTotal: number;
   currentPrice?: number;
   currentEffectivePrice?: number;
+  packUnits?: number;
+  allowLooseUnits?: boolean;
+  currentLooseUnitPrice?: number;
+  currentLooseBasePrice?: number;
   maxStock?: number;
 }
 

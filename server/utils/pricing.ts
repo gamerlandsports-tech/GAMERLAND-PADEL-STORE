@@ -57,6 +57,10 @@ export interface ProductDTO {
   isRecommended: boolean;
   isActive: boolean;
   isSample: boolean;
+  packUnits: number;
+  allowLooseUnits: boolean;
+  looseUnitPrice: number;
+  looseBasePrice: number;
   salesCount: number;
   createdAt: string;
 }
@@ -230,6 +234,14 @@ export function computeProductDTO(
     isRecommended: Boolean(row.is_recommended),
     isActive: Boolean(row.is_active),
     isSample: Boolean(row.is_sample),
+    packUnits: Math.max(1, Number(row.pack_units ?? 1)),
+    allowLooseUnits: Boolean(row.allow_loose_units),
+    looseUnitPrice: Math.round(
+      (mainPricing.bestPrice / Math.max(1, Number(row.pack_units ?? 1))) * 1.15
+    ),
+    looseBasePrice: Math.round(
+      (mainPricing.basePrice / Math.max(1, Number(row.pack_units ?? 1))) * 1.15
+    ),
     salesCount: Number(row.sales_count ?? 0),
     createdAt: String(row.created_at),
   };

@@ -102,20 +102,6 @@ export function ProductCard({ product, onAdminEdit }: ProductCardProps) {
               {formatCurrency(product.effectivePrice)}
             </span>
           )}
-          {(() => {
-            const unitVariant = product.variants.find(
-              (v) =>
-                v.effectivePrice != null &&
-                v.effectivePrice !== product.effectivePrice &&
-                v.stock > 0
-            );
-            if (!unitVariant) return null;
-            return (
-              <p className="text-[11px] font-semibold text-[#1D63FF] mt-0.5">
-                {unitVariant.label}: {formatCurrency(unitVariant.effectivePrice!)}
-              </p>
-            );
-          })()}
         </div>
 
         {/* Actions */}

@@ -22,7 +22,6 @@ export function AdminProductsTab({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [duplicatingFrom, setDuplicatingFrom] = useState<string | null>(null);
-  const [packUnitsInput, setPackUnitsInput] = useState<number>(1);
 
   const detectPackUnits = (name: string) => {
     const m = name.match(/\bx\s*(\d+)\s*u?\b/i);
@@ -50,6 +49,8 @@ export function AdminProductsTab({
     isNewArrival: false,
     isRecommended: false,
     isActive: true,
+    packUnits: 1,
+    allowLooseUnits: false,
   });
 
   const loadProducts = async () => {
@@ -73,7 +74,6 @@ export function AdminProductsTab({
   const openCreate = () => {
     setEditingId(null);
     setDuplicatingFrom(null);
-    setPackUnitsInput(1);
     const firstCat = categories[0];
     setForm({
       name: '',
@@ -94,6 +94,8 @@ export function AdminProductsTab({
       isNewArrival: true,
       isRecommended: false,
       isActive: true,
+      packUnits: 1,
+      allowLooseUnits: false,
     });
     setModalOpen(true);
   };
@@ -101,7 +103,6 @@ export function AdminProductsTab({
   const openEdit = (p: Product) => {
     setEditingId(p.id);
     setDuplicatingFrom(null);
-    setPackUnitsInput(detectPackUnits(p.name));
     setForm({
       name: p.name,
       sku: p.sku,
@@ -121,6 +122,8 @@ export function AdminProductsTab({
       isNewArrival: p.isNewArrival,
       isRecommended: p.isRecommended,
       isActive: p.isActive,
+      packUnits: p.packUnits || detectPackUnits(p.name),
+      allowLooseUnits: Boolean(p.allowLooseUnits),
     });
     setModalOpen(true);
   };
@@ -128,7 +131,6 @@ export function AdminProductsTab({
   const openDuplicate = (p: Product) => {
     setEditingId(null);
     setDuplicatingFrom(p.name);
-    setPackUnitsInput(detectPackUnits(p.name));
     setForm({
       name: `${p.name} (Copia)`,
       sku: '',
@@ -148,6 +150,8 @@ export function AdminProductsTab({
       isNewArrival: p.isNewArrival,
       isRecommended: p.isRecommended,
       isActive: p.isActive,
+      packUnits: p.packUnits || detectPackUnits(p.name),
+      allowLooseUnits: Boolean(p.allowLooseUnits),
     });
     setModalOpen(true);
   };
@@ -198,6 +202,8 @@ export function AdminProductsTab({
       isNewArrival: form.isNewArrival,
       isRecommended: form.isRecommended,
       isActive: form.isActive,
+      packUnits: Math.max(1, Number(form.packUnits || 1)),
+      allowLooseUnits: form.allowLooseUnits,
     };
 
     try {
@@ -624,11 +630,49 @@ export function AdminProductsTab({
                 </div>
               </div>
 
+              {/* Loose units in cart configuration */}
+              <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 space-y-3">
+                <label className="flex items-center gap-2.5 text-xs font-bold text-[#0B1528] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.allowLooseUnits}
+                    onChange={(e) => setForm({ ...form, allowLooseUnits: e.target.checked })}
+                    className="w-4 h-4 accent-[#1D63FF]"
+                  />
+                  Permitir agregar unidades sueltas en el carrito (+15% sobre el valor unitario)
+                </label>
+
+                {form.allowLooseUnits && (
+                  <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
+                    <label className="inline-flex items-center gap-2 font-semibold text-slate-700">
+                      Unidades que trae este pack / presentación:
+                      <input
+                        type="number"
+                        min={1}
+                        value={form.packUnits}
+                        onChange={(e) =>
+                          setForm({ ...form, packUnits: Math.max(1, Number(e.target.value)) })
+                        }
+                        className="w-20 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                      />
+                    </label>
+                    <span className="text-slate-600">
+                      Precio en carrito por unidad suelta (+15%):{' '}
+                      <strong className="text-[#0B1528]">
+                        {formatCurrency(
+                          Math.round((Number(form.price || 0) / Math.max(1, form.packUnits)) * 1.15)
+                        )}
+                      </strong>
+                    </span>
+                  </div>
+                )}
+              </div>
+
               {/* Variants */}
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-xs font-bold text-slate-700">
-                    Variantes (talle, color, peso, pack o venta por unidad)
+                    Variantes (talle, color, peso o modelo)
                   </label>
                   <button
                     type="button"
@@ -644,60 +688,6 @@ export function AdminProductsTab({
                     className="text-xs font-bold text-[#1D63FF] hover:underline cursor-pointer"
                   >
                     + Agregar variante
-                  </button>
-                </div>
-
-                {/* Quick Generator for Unit Sale (+15%) */}
-                <div className="mb-3 p-3 rounded-xl bg-blue-50/70 border border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold text-[#0B1528]">Venta por unidad (+15%):</span>
-                    <label className="inline-flex items-center gap-1 text-slate-600">
-                      Unid. en el paquete:
-                      <input
-                        type="number"
-                        min={1}
-                        value={packUnitsInput}
-                        onChange={(e) => setPackUnitsInput(Math.max(1, Number(e.target.value)))}
-                        className="w-16 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold"
-                      />
-                    </label>
-                    <span className="text-slate-600">
-                      → Unidad:{' '}
-                      <strong className="text-[#0B1528]">
-                        {formatCurrency(Math.round((Number(form.price || 0) / Math.max(1, packUnitsInput)) * 1.15))}
-                      </strong>
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const units = Math.max(1, packUnitsInput);
-                      const unitPrice = Math.round((Number(form.price || 0) / units) * 1.15);
-                      setForm((prev) => {
-                        const next = [...prev.variants];
-                        if (next.length === 0 && units > 1) {
-                          next.push({
-                            id: `v-pack-${Date.now()}`,
-                            type: 'Presentación',
-                            label: `Pack / Caja x${units} u.`,
-                            stock: Number(prev.stock || 10),
-                            price: Number(prev.price || 0),
-                          });
-                        }
-                        next.push({
-                          id: `v-unit-${Date.now()}`,
-                          type: 'Presentación',
-                          label: 'Por Unidad (1 u.)',
-                          stock: Math.max(Number(prev.stock || 10), units),
-                          price: unitPrice,
-                        });
-                        return { ...prev, variants: next };
-                      });
-                      notify('success', 'Opción de venta por unidad (+15%) agregada.');
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#0B1528] hover:bg-[#1D63FF] text-lime-400 hover:text-white font-bold cursor-pointer transition"
-                  >
-                    + Agregar Unidad (+15%)
                   </button>
                 </div>
 

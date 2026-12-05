@@ -13,6 +13,7 @@ export function CartDrawer() {
     isCartOpen,
     setIsCartOpen,
     updateCartQuantity,
+    updateCartLooseQuantity,
     removeFromCart,
   } = useStore();
   const navigate = useNavigate();
@@ -69,76 +70,128 @@ export function CartDrawer() {
               </button>
             </div>
           ) : (
-            cart.map((item) => (
-              <div
-                key={`${item.productId}-${item.variantLabel}`}
-                className="flex gap-3.5 p-3 rounded-2xl border border-slate-200 bg-[#F9FAFC]"
-              >
-                <Link
-                  to={`/producto/${item.slug}`}
-                  onClick={() => setIsCartOpen(false)}
-                  className="w-20 h-20 rounded-xl bg-[#F4F6F9] overflow-hidden shrink-0"
+            cart.map((item) => {
+              const linePacksTotal = item.effectivePrice * item.quantity;
+              const lineLooseTotal = item.looseUnitPrice * (item.looseQuantity || 0);
+              return (
+                <div
+                  key={`${item.productId}-${item.variantLabel}`}
+                  className="p-3.5 rounded-2xl border border-slate-200 bg-[#F9FAFC] space-y-3"
                 >
-                  <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
-                </Link>
-                <div className="flex-1 min-w-0">
-                  <p className="text-[11px] font-bold uppercase text-[#1D63FF]">{item.brand}</p>
-                  <Link
-                    to={`/producto/${item.slug}`}
-                    onClick={() => setIsCartOpen(false)}
-                    className="text-sm font-semibold text-slate-900 hover:text-[#1D63FF] line-clamp-1"
-                  >
-                    {item.name}
-                  </Link>
-                  {item.variantLabel && (
-                    <p className="text-xs text-slate-500 mt-0.5">{item.variantLabel}</p>
-                  )}
-
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <div className="inline-flex items-center border border-slate-200 bg-white rounded-lg">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateCartQuantity(item.productId, item.variantLabel, item.quantity - 1)
-                        }
-                        className="p-1.5 text-slate-600 hover:text-slate-900 cursor-pointer"
+                  <div className="flex gap-3.5">
+                    <Link
+                      to={`/producto/${item.slug}`}
+                      onClick={() => setIsCartOpen(false)}
+                      className="w-20 h-20 rounded-xl bg-[#F4F6F9] overflow-hidden shrink-0"
+                    >
+                      <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                    </Link>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[11px] font-bold uppercase text-[#1D63FF]">{item.brand}</p>
+                      <Link
+                        to={`/producto/${item.slug}`}
+                        onClick={() => setIsCartOpen(false)}
+                        className="text-sm font-semibold text-slate-900 hover:text-[#1D63FF] line-clamp-1"
                       >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="px-2.5 text-xs font-bold">{item.quantity}</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateCartQuantity(item.productId, item.variantLabel, item.quantity + 1)
-                        }
-                        className="p-1.5 text-slate-600 hover:text-slate-900 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="text-right">
-                      <p className="text-sm font-bold text-[#0B1528]">
-                        {formatCurrency(item.effectivePrice * item.quantity)}
-                      </p>
-                      {item.effectivePrice < item.price && (
-                        <p className="text-[11px] text-slate-400 line-through">
-                          {formatCurrency(item.price * item.quantity)}
-                        </p>
+                        {item.name}
+                      </Link>
+                      {item.variantLabel && (
+                        <p className="text-xs text-slate-500 mt-0.5">{item.variantLabel}</p>
                       )}
+
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <div className="inline-flex items-center border border-slate-200 bg-white rounded-lg">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateCartQuantity(item.productId, item.variantLabel, item.quantity - 1)
+                            }
+                            className="p-1.5 text-slate-600 hover:text-slate-900 cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="px-2.5 text-xs font-bold">{item.quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateCartQuantity(item.productId, item.variantLabel, item.quantity + 1)
+                            }
+                            className="p-1.5 text-slate-600 hover:text-slate-900 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="text-right">
+                          <p className="text-sm font-bold text-[#0B1528]">
+                            {formatCurrency(linePacksTotal + lineLooseTotal)}
+                          </p>
+                          {item.effectivePrice < item.price && item.quantity > 0 && (
+                            <p className="text-[11px] text-slate-400 line-through">
+                              {formatCurrency(item.price * item.quantity)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => removeFromCart(item.productId, item.variantLabel)}
+                      className="text-slate-400 hover:text-rose-600 self-start p-1 cursor-pointer"
+                      aria-label="Eliminar"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
+
+                  {/* Loose Units Selector (+15%) */}
+                  {item.allowLooseUnits && (
+                    <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between gap-2 text-xs bg-white rounded-xl p-2.5">
+                      <div>
+                        <p className="font-bold text-[#0B1528]">
+                          Unidades sueltas <span className="text-[#1D63FF]">(+15%)</span>
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {formatCurrency(item.looseUnitPrice)} c/u
+                          {item.looseQuantity > 0
+                            ? ` · Subtotal: ${formatCurrency(lineLooseTotal)}`
+                            : ''}
+                        </p>
+                      </div>
+                      <div className="inline-flex items-center border border-slate-200 bg-[#F4F6F9] rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateCartLooseQuantity(
+                              item.productId,
+                              item.variantLabel,
+                              item.looseQuantity - 1
+                            )
+                          }
+                          className="p-1.5 text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="px-2.5 text-xs font-bold">{item.looseQuantity || 0}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateCartLooseQuantity(
+                              item.productId,
+                              item.variantLabel,
+                              (item.looseQuantity || 0) + 1
+                            )
+                          }
+                          className="p-1.5 text-slate-600 hover:text-slate-900 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => removeFromCart(item.productId, item.variantLabel)}
-                  className="text-slate-400 hover:text-rose-600 self-start p-1 cursor-pointer"
-                  aria-label="Eliminar"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 

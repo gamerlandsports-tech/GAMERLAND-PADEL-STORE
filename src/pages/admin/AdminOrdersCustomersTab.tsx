@@ -109,6 +109,7 @@ export function AdminOrdersTab() {
                         <span>
                           {i.quantity}× {i.productName}{' '}
                           {i.variantLabel ? `(${i.variantLabel})` : ''}
+                          {(i.looseQuantity ?? 0) > 0 ? ` + ${i.looseQuantity} unid. suelta(s)` : ''}
                         </span>
                         <span className="font-bold">{formatCurrency(i.lineTotal)}</span>
                       </div>
