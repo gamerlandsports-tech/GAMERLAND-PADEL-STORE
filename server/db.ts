@@ -196,6 +196,17 @@ export async function ensureDbReady(): Promise<void> {
 }
 
 async function initDatabaseInternal(): Promise<void> {
+  try {
+    const ready = await dbGet<{ value: string }>(
+      "SELECT value FROM store_settings WHERE key = 'schema_v1_ready'"
+    );
+    if (ready?.value === '1') {
+      return;
+    }
+  } catch {
+    // Table not created yet -> continue with full schema creation
+  }
+
   const schemaStatements = [
     `CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -349,6 +360,7 @@ async function initDatabaseInternal(): Promise<void> {
   }
 
   await seedInitialData();
+  await setSetting('schema_v1_ready', '1');
 }
 
 export async function getSetting(key: string, fallback = ''): Promise<string> {

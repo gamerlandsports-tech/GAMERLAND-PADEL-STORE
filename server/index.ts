@@ -4,6 +4,12 @@ import path from 'node:path';
 import { ensureDbReady } from './db.js';
 import { createApiApp } from './app.js';
 
+try {
+  process.loadEnvFile?.();
+} catch {
+  // .env optional
+}
+
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
