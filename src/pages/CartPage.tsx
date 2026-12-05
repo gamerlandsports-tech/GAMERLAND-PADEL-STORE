@@ -126,8 +126,7 @@ export function CartPage() {
                     <div className="pt-3 border-t border-slate-100 bg-[#F4F6F9] rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <p className="text-xs font-bold text-[#0B1528]">
-                          Agregar unidades sueltas{' '}
-                          <span className="text-[#1D63FF]">(+15% recargo por unidad)</span>
+                          Agregar unidades sueltas
                         </p>
                         <p className="text-xs text-slate-500 mt-0.5">
                           Valor por unidad suelta: <strong>{formatCurrency(item.looseUnitPrice)}</strong>

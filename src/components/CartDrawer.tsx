@@ -148,9 +148,7 @@ export function CartDrawer() {
                   {item.allowLooseUnits && (
                     <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between gap-2 text-xs bg-white rounded-xl p-2.5">
                       <div>
-                        <p className="font-bold text-[#0B1528]">
-                          Unidades sueltas <span className="text-[#1D63FF]">(+15%)</span>
-                        </p>
+                        <p className="font-bold text-[#0B1528]">Unidades sueltas</p>
                         <p className="text-[11px] text-slate-500">
                           {formatCurrency(item.looseUnitPrice)} c/u
                           {item.looseQuantity > 0
