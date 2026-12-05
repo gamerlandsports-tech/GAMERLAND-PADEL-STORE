@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" fill="none">
+  <rect width="600" height="600" fill="#F4F6F9"/>
+  <defs>
+    <radialGradient id="shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0B1528" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0B1528" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="poloGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#172D56"/>
+      <stop offset="100%" stop-color="#0A1426"/>
+    </linearGradient>
+    <linearGradient id="shortGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#E2E8F0"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="300" cy="520" rx="145" ry="26" fill="url(#shadow)"/>
+  <!-- Technical Padel Polo -->
+  <path d="M235 95 L268 85 Q300 105 332 85 L365 95 L445 142 L412 208 L378 192 L378 338 Q300 348 222 338 L222 192 L188 208 L155 142 Z" fill="url(#poloGrad)"/>
+  <!-- Collar & Placket -->
+  <path d="M262 88 L300 122 L338 88 L322 76 Q300 94 278 76 Z" fill="#0F1F3D" stroke="#1D63FF" stroke-width="2"/>
+  <rect x="294" y="118" width="12" height="58" rx="4" fill="#0B1528" stroke="#1D63FF" stroke-width="1.5"/>
+  <!-- Dynamic Electric Blue & Lime Shoulder Accent -->
+  <path d="M365 95 L445 142 L438 156 L360 110 Z" fill="#1D63FF"/>
+  <path d="M360 110 L438 156 L434 164 L357 118 Z" fill="#A3E635"/>
+  <path d="M222 285 L378 285" stroke="#1D63FF" stroke-width="2" opacity="0.45"/>
+  <rect x="330" y="160" width="24" height="6" rx="3" fill="#A3E635"/>
+  <!-- Technical Shorts -->
+  <path d="M224 352 L376 352 L396 502 L318 502 L300 422 L282 502 L204 502 Z" fill="url(#shortGrad)" stroke="#CBD5E1" stroke-width="2"/>
+  <rect x="224" y="346" width="152" height="18" rx="4" fill="#0B1528"/>
+  <path d="M372 364 L391 498 L382 498 L365 364 Z" fill="#1D63FF"/>
+  <path d="M228 364 L209 498 L218 498 L235 364 Z" fill="#A3E635"/>
+</svg>
