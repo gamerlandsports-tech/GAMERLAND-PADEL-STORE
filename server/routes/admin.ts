@@ -152,6 +152,7 @@ const productSchema = z.object({
         label: z.string(),
         type: z.string(),
         stock: z.number().int().nonnegative(),
+        price: z.number().nonnegative().nullable().optional(),
       })
     )
     .default([]),

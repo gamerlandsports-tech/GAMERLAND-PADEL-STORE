@@ -394,17 +394,19 @@ async function prepareOrderItems(
 
     const dto = computeProductDTO(pRow, activePromos, userAdj);
     const updatedVariants = dto.variants.map((v) => ({ ...v }));
+    let matchedVariant: ProductVariant | undefined;
 
-    if (checkStock) {
-      if (dto.stock < reqItem.quantity) {
-        throw new Error(
-          `Stock insuficiente para "${dto.name}". Disponible: ${dto.stock} unidad(es).`
-        );
+    if (reqItem.variantLabel && updatedVariants.length > 0) {
+      const vIdx = updatedVariants.findIndex((v) => v.label === reqItem.variantLabel);
+      if (vIdx === -1) {
+        throw new Error(`La variante "${reqItem.variantLabel}" no existe para "${dto.name}".`);
       }
-      if (reqItem.variantLabel && updatedVariants.length > 0) {
-        const vIdx = updatedVariants.findIndex((v) => v.label === reqItem.variantLabel);
-        if (vIdx === -1) {
-          throw new Error(`La variante "${reqItem.variantLabel}" no existe para "${dto.name}".`);
+      matchedVariant = updatedVariants[vIdx];
+      if (checkStock) {
+        if (dto.stock < reqItem.quantity) {
+          throw new Error(
+            `Stock insuficiente para "${dto.name}". Disponible: ${dto.stock} unidad(es).`
+          );
         }
         if (updatedVariants[vIdx].stock < reqItem.quantity) {
           throw new Error(
@@ -413,10 +415,14 @@ async function prepareOrderItems(
         }
         updatedVariants[vIdx].stock -= reqItem.quantity;
       }
+    } else if (checkStock && dto.stock < reqItem.quantity) {
+      throw new Error(
+        `Stock insuficiente para "${dto.name}". Disponible: ${dto.stock} unidad(es).`
+      );
     }
 
-    const unitPrice = dto.price;
-    const effectiveUnit = dto.effectivePrice;
+    const unitPrice = matchedVariant?.basePrice ?? dto.price;
+    const effectiveUnit = matchedVariant?.effectivePrice ?? dto.effectivePrice;
     const lineTotal = effectiveUnit * reqItem.quantity;
     subtotal += unitPrice * reqItem.quantity;
     discountTotal += (unitPrice - effectiveUnit) * reqItem.quantity;
@@ -757,7 +763,15 @@ storeRouter.post('/orders', requireAuth, async (req, res) => {
            WHERE id = ?`,
           [
             item.currentStock - item.quantity,
-            JSON.stringify(item.variants),
+            JSON.stringify(
+              item.variants.map(({ id, label, type, stock, price }) => ({
+                id,
+                label,
+                type,
+                stock,
+                ...(price != null ? { price } : {}),
+              }))
+            ),
             item.quantity,
             item.productId,
           ]

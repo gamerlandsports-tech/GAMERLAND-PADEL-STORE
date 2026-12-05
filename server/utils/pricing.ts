@@ -5,6 +5,11 @@ export interface ProductVariant {
   label: string;
   type: string;
   stock: number;
+  price?: number | null;
+  basePrice?: number;
+  effectivePrice?: number;
+  hasOffer?: boolean;
+  discountPercent?: number;
 }
 
 export interface PromotionRow {
@@ -67,18 +72,19 @@ export async function getActivePromotions(): Promise<PromotionRow[]> {
   );
 }
 
-export function computeProductDTO(
-  row: Record<string, unknown>,
+function applyDiscountsAndUserTier(
+  rawBasePrice: number,
+  directPromo: number | null,
   activePromos: PromotionRow[],
-  userAdjustmentPercent = 0
-): ProductDTO {
-  const rawBasePrice = Number(row.price);
-  const directPromo = row.promo_price != null ? Number(row.promo_price) : null;
-  const productId = Number(row.id);
-  const categoryId = Number(row.category_id);
-
+  productId: number,
+  categoryId: number,
+  userAdjustmentPercent: number,
+  allowFixedAndDirectPromo: boolean
+) {
   let catalogBestPrice =
-    directPromo !== null && directPromo < rawBasePrice ? directPromo : rawBasePrice;
+    allowFixedAndDirectPromo && directPromo !== null && directPromo < rawBasePrice
+      ? directPromo
+      : rawBasePrice;
   let activePromotionName: string | null = null;
 
   for (const promo of activePromos) {
@@ -94,6 +100,7 @@ export function computeProductDTO(
       }
     }
     if (!applies) continue;
+    if (!allowFixedAndDirectPromo && promo.discount_type === 'fixed') continue;
 
     const discounted =
       promo.discount_type === 'percent'
@@ -121,9 +128,32 @@ export function computeProductDTO(
   const hasOffer = bestPrice < basePrice;
   const discountPercent = hasOffer ? Math.round(((basePrice - bestPrice) / basePrice) * 100) : 0;
 
+  return { basePrice, bestPrice, hasOffer, discountPercent, activePromotionName };
+}
+
+export function computeProductDTO(
+  row: Record<string, unknown>,
+  activePromos: PromotionRow[],
+  userAdjustmentPercent = 0
+): ProductDTO {
+  const rawBasePrice = Number(row.price);
+  const directPromo = row.promo_price != null ? Number(row.promo_price) : null;
+  const productId = Number(row.id);
+  const categoryId = Number(row.category_id);
+
+  const mainPricing = applyDiscountsAndUserTier(
+    rawBasePrice,
+    directPromo,
+    activePromos,
+    productId,
+    categoryId,
+    userAdjustmentPercent,
+    true
+  );
+
   let images: string[] = [];
   let specs: Record<string, string> = {};
-  let variants: ProductVariant[] = [];
+  let rawVariants: ProductVariant[] = [];
   try {
     images = JSON.parse(String(row.images_json || '[]'));
   } catch {
@@ -135,10 +165,40 @@ export function computeProductDTO(
     specs = {};
   }
   try {
-    variants = JSON.parse(String(row.variants_json || '[]'));
+    rawVariants = JSON.parse(String(row.variants_json || '[]'));
   } catch {
-    variants = [];
+    rawVariants = [];
   }
+
+  const variants: ProductVariant[] = rawVariants.map((v) => {
+    if (v.price != null && Number(v.price) >= 0) {
+      const vp = applyDiscountsAndUserTier(
+        Number(v.price),
+        null,
+        activePromos,
+        productId,
+        categoryId,
+        userAdjustmentPercent,
+        false
+      );
+      return {
+        ...v,
+        price: Number(v.price),
+        basePrice: vp.basePrice,
+        effectivePrice: vp.bestPrice,
+        hasOffer: vp.hasOffer,
+        discountPercent: vp.discountPercent,
+      };
+    }
+    return {
+      ...v,
+      price: null,
+      basePrice: mainPricing.basePrice,
+      effectivePrice: mainPricing.bestPrice,
+      hasOffer: mainPricing.hasOffer,
+      discountPercent: mainPricing.discountPercent,
+    };
+  });
 
   return {
     id: productId,
@@ -154,12 +214,12 @@ export function computeProductDTO(
     subcategoryName: row.subcategory_name ? String(row.subcategory_name) : null,
     shortDescription: String(row.short_description),
     description: String(row.description),
-    price: basePrice,
+    price: mainPricing.basePrice,
     promoPrice: directPromo,
-    effectivePrice: bestPrice,
-    hasOffer,
-    discountPercent,
-    activePromotionName,
+    effectivePrice: mainPricing.bestPrice,
+    hasOffer: mainPricing.hasOffer,
+    discountPercent: mainPricing.discountPercent,
+    activePromotionName: mainPricing.activePromotionName,
     stock: Number(row.stock),
     images,
     specs,

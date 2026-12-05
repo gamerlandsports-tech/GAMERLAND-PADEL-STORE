@@ -22,6 +22,14 @@ export function AdminProductsTab({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [duplicatingFrom, setDuplicatingFrom] = useState<string | null>(null);
+  const [packUnitsInput, setPackUnitsInput] = useState<number>(1);
+
+  const detectPackUnits = (name: string) => {
+    const m = name.match(/\bx\s*(\d+)\s*u?\b/i);
+    if (m) return Math.max(1, Number(m[1]));
+    if (/cubre\s*grip/i.test(name) && /multicolor|x60/i.test(name)) return 60;
+    return 1;
+  };
 
   const [form, setForm] = useState({
     name: '',
@@ -65,6 +73,7 @@ export function AdminProductsTab({
   const openCreate = () => {
     setEditingId(null);
     setDuplicatingFrom(null);
+    setPackUnitsInput(1);
     const firstCat = categories[0];
     setForm({
       name: '',
@@ -92,6 +101,7 @@ export function AdminProductsTab({
   const openEdit = (p: Product) => {
     setEditingId(p.id);
     setDuplicatingFrom(null);
+    setPackUnitsInput(detectPackUnits(p.name));
     setForm({
       name: p.name,
       sku: p.sku,
@@ -118,6 +128,7 @@ export function AdminProductsTab({
   const openDuplicate = (p: Product) => {
     setEditingId(null);
     setDuplicatingFrom(p.name);
+    setPackUnitsInput(detectPackUnits(p.name));
     setForm({
       name: `${p.name} (Copia)`,
       sku: '',
@@ -173,7 +184,15 @@ export function AdminProductsTab({
       stock: Number(form.stock),
       images: form.images.filter(Boolean),
       specs: specsRecord,
-      variants: form.variants.filter((v) => v.label.trim()),
+      variants: form.variants
+        .filter((v) => v.label.trim())
+        .map((v) => ({
+          id: v.id,
+          label: v.label,
+          type: v.type,
+          stock: Number(v.stock),
+          price: v.price != null && Number(v.price) >= 0 ? Number(v.price) : null,
+        })),
       isFeatured: form.isFeatured,
       isBestSeller: form.isBestSeller,
       isNewArrival: form.isNewArrival,
@@ -609,7 +628,7 @@ export function AdminProductsTab({
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-xs font-bold text-slate-700">
-                    Variantes (talle, color, peso o modelo)
+                    Variantes (talle, color, peso, pack o venta por unidad)
                   </label>
                   <button
                     type="button"
@@ -618,7 +637,7 @@ export function AdminProductsTab({
                         ...prev,
                         variants: [
                           ...prev.variants,
-                          { id: `v-${Date.now()}`, label: '', type: 'Talle', stock: 5 },
+                          { id: `v-${Date.now()}`, label: '', type: 'Talle', stock: 5, price: null },
                         ],
                       }))
                     }
@@ -627,12 +646,67 @@ export function AdminProductsTab({
                     + Agregar variante
                   </button>
                 </div>
+
+                {/* Quick Generator for Unit Sale (+15%) */}
+                <div className="mb-3 p-3 rounded-xl bg-blue-50/70 border border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-[#0B1528]">Venta por unidad (+15%):</span>
+                    <label className="inline-flex items-center gap-1 text-slate-600">
+                      Unid. en el paquete:
+                      <input
+                        type="number"
+                        min={1}
+                        value={packUnitsInput}
+                        onChange={(e) => setPackUnitsInput(Math.max(1, Number(e.target.value)))}
+                        className="w-16 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold"
+                      />
+                    </label>
+                    <span className="text-slate-600">
+                      → Unidad:{' '}
+                      <strong className="text-[#0B1528]">
+                        {formatCurrency(Math.round((Number(form.price || 0) / Math.max(1, packUnitsInput)) * 1.15))}
+                      </strong>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const units = Math.max(1, packUnitsInput);
+                      const unitPrice = Math.round((Number(form.price || 0) / units) * 1.15);
+                      setForm((prev) => {
+                        const next = [...prev.variants];
+                        if (next.length === 0 && units > 1) {
+                          next.push({
+                            id: `v-pack-${Date.now()}`,
+                            type: 'Presentación',
+                            label: `Pack / Caja x${units} u.`,
+                            stock: Number(prev.stock || 10),
+                            price: Number(prev.price || 0),
+                          });
+                        }
+                        next.push({
+                          id: `v-unit-${Date.now()}`,
+                          type: 'Presentación',
+                          label: 'Por Unidad (1 u.)',
+                          stock: Math.max(Number(prev.stock || 10), units),
+                          price: unitPrice,
+                        });
+                        return { ...prev, variants: next };
+                      });
+                      notify('success', 'Opción de venta por unidad (+15%) agregada.');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-[#0B1528] hover:bg-[#1D63FF] text-lime-400 hover:text-white font-bold cursor-pointer transition"
+                  >
+                    + Agregar Unidad (+15%)
+                  </button>
+                </div>
+
                 <div className="space-y-2">
                   {form.variants.map((v, idx) => (
                     <div key={v.id} className="grid grid-cols-12 gap-2 items-center">
                       <input
                         type="text"
-                        placeholder="Tipo (Talle/Color/Peso)"
+                        placeholder="Tipo (Talle/Color/Presentación)"
                         value={v.type}
                         onChange={(e) => {
                           const copy = [...form.variants];
@@ -643,14 +717,26 @@ export function AdminProductsTab({
                       />
                       <input
                         type="text"
-                        placeholder="Etiqueta (Ej: 41 / 365g)"
+                        placeholder="Etiqueta (Ej: Por Unidad / 41)"
                         value={v.label}
                         onChange={(e) => {
                           const copy = [...form.variants];
                           copy[idx].label = e.target.value;
                           setForm({ ...form, variants: copy });
                         }}
-                        className="col-span-5 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        className="col-span-4 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Precio ($ opc.)"
+                        value={v.price ?? ''}
+                        onChange={(e) => {
+                          const copy = [...form.variants];
+                          copy[idx].price = e.target.value === '' ? null : Number(e.target.value);
+                          setForm({ ...form, variants: copy });
+                        }}
+                        className="col-span-2 border border-slate-300 rounded-lg px-2 py-1.5 text-xs"
                       />
                       <input
                         type="number"
@@ -662,7 +748,7 @@ export function AdminProductsTab({
                           copy[idx].stock = Number(e.target.value);
                           setForm({ ...form, variants: copy });
                         }}
-                        className="col-span-3 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                        className="col-span-2 border border-slate-300 rounded-lg px-2 py-1.5 text-xs"
                       />
                       <button
                         type="button"

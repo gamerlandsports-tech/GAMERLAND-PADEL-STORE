@@ -91,6 +91,9 @@ export function ProductDetailPage() {
   const availableStock = activeVariantObj
     ? Math.min(product.stock, activeVariantObj.stock)
     : product.stock;
+  const displayPrice = activeVariantObj?.basePrice ?? product.price;
+  const displayEffectivePrice = activeVariantObj?.effectivePrice ?? product.effectivePrice;
+  const displayHasOffer = displayEffectivePrice < displayPrice;
 
   const handleAddToCart = () => {
     const ok = addToCart(product, quantity, selectedVariant);
@@ -191,18 +194,18 @@ export function ProductDetailPage() {
 
           {/* Price Block */}
           <div className="mt-6 p-5 rounded-2xl bg-[#F4F6F9] border border-slate-200/80">
-            {product.hasOffer ? (
+            {displayHasOffer ? (
               <div>
                 <div className="flex items-center gap-2.5 mb-1">
                   <span className="text-sm text-slate-400 line-through font-medium">
-                    {formatCurrency(product.price)}
+                    {formatCurrency(displayPrice)}
                   </span>
                   <span className="px-2 py-0.5 rounded-md bg-lime-400 text-slate-950 text-xs font-extrabold">
-                    AHORRÁS {formatCurrency(product.price - product.effectivePrice)}
+                    AHORRÁS {formatCurrency(displayPrice - displayEffectivePrice)}
                   </span>
                 </div>
                 <p className="font-display font-bold text-3xl sm:text-4xl text-[#0B1528]">
-                  {formatCurrency(product.effectivePrice)}
+                  {formatCurrency(displayEffectivePrice)}
                 </p>
                 {product.activePromotionName && (
                   <p className="text-xs font-semibold text-[#1D63FF] mt-1">
@@ -212,7 +215,7 @@ export function ProductDetailPage() {
               </div>
             ) : (
               <p className="font-display font-bold text-3xl sm:text-4xl text-[#0B1528]">
-                {formatCurrency(product.price)}
+                {formatCurrency(displayEffectivePrice)}
               </p>
             )}
 
@@ -256,6 +259,9 @@ export function ProductDetailPage() {
                       }`}
                     >
                       {v.label}
+                      {v.effectivePrice != null && v.effectivePrice !== product.effectivePrice
+                        ? ` · ${formatCurrency(v.effectivePrice)}`
+                        : ''}
                     </button>
                   );
                 })}

@@ -142,7 +142,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         price: number;
         effectivePrice: number;
         stock: number;
-        variants: { label: string; stock: number }[];
+        variants: { label: string; stock: number; basePrice?: number; effectivePrice?: number }[];
       }[];
     }>('/api/store/cart-sync', {
       method: 'POST',
@@ -158,8 +158,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             const maxStock = vObj ? Math.min(fresh.stock, vObj.stock) : fresh.stock;
             return {
               ...item,
-              price: fresh.price,
-              effectivePrice: fresh.effectivePrice,
+              price: vObj?.basePrice ?? fresh.price,
+              effectivePrice: vObj?.effectivePrice ?? fresh.effectivePrice,
               maxStock,
             };
           })
@@ -184,6 +184,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         variantLabel || (product.variants.length > 0 ? product.variants[0].label : '');
       const variantObj = product.variants.find((v) => v.label === chosenVariant);
       const maxStock = variantObj ? Math.min(product.stock, variantObj.stock) : product.stock;
+      const unitBasePrice = variantObj?.basePrice ?? product.price;
+      const unitEffectivePrice = variantObj?.effectivePrice ?? product.effectivePrice;
 
       if (maxStock <= 0) {
         notify('error', `Sin stock disponible para "${product.name}".`);
@@ -205,8 +207,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           copy[idx] = {
             ...copy[idx],
             quantity: nextQty,
-            price: product.price,
-            effectivePrice: product.effectivePrice,
+            price: unitBasePrice,
+            effectivePrice: unitEffectivePrice,
             maxStock,
           };
           return copy;
@@ -223,8 +225,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             name: product.name,
             brand: product.brand,
             image: product.images[0] || '/images/cat-paletas.jpg',
-            price: product.price,
-            effectivePrice: product.effectivePrice,
+            price: unitBasePrice,
+            effectivePrice: unitEffectivePrice,
             variantLabel: chosenVariant,
             quantity,
             maxStock,

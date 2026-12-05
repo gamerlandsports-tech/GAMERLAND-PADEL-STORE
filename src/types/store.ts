@@ -68,6 +68,11 @@ export interface ProductVariant {
   label: string;
   type: string;
   stock: number;
+  price?: number | null;
+  basePrice?: number;
+  effectivePrice?: number;
+  hasOffer?: boolean;
+  discountPercent?: number;
 }
 
 export interface Product {
