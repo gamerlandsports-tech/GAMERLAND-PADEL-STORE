@@ -255,15 +255,15 @@ export function CategoryPage() {
       </nav>
 
       {/* Category Header */}
-      <div className="rounded-3xl bg-[#0B1528] text-white p-6 md:p-8 mb-8 flex flex-col md:flex-row items-center justify-between gap-6 overflow-hidden relative">
-        <div className="max-w-2xl z-10">
-          <span className="inline-block px-2.5 py-0.5 rounded-full bg-lime-400 text-slate-950 text-[11px] font-extrabold uppercase tracking-wider mb-2">
+      <div className="rounded-2xl bg-[#0B1528] text-white p-4 md:p-5 mb-6 flex items-center justify-between gap-4 overflow-hidden relative">
+        <div className="max-w-2xl z-10 min-w-0">
+          <span className="inline-block px-2 py-0.5 rounded-full bg-lime-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider mb-1.5">
             GAMERLAND CATÁLOGO
           </span>
-          <h1 className="font-display font-bold text-2xl md:text-4xl tracking-tight">
+          <h1 className="font-display font-bold text-xl md:text-2xl tracking-tight">
             {category ? category.name : onSale ? 'OFERTAS VIGENTES' : 'TODOS LOS PRODUCTOS'}
           </h1>
-          <p className="text-slate-300 text-sm md:text-base mt-2">
+          <p className="text-slate-300 text-xs md:text-sm mt-1 line-clamp-2">
             {category
               ? category.description
               : q
@@ -271,13 +271,13 @@ export function CategoryPage() {
               : 'Equipamiento de alto rendimiento, indumentaria e infraestructura para pádel.'}
           </p>
           {category && category.subcategories.length > 0 && (
-            <div className="flex flex-wrap gap-2 mt-4">
+            <div className="flex flex-wrap gap-1.5 mt-3">
               {category.subcategories.map((sub) => (
                 <button
                   key={sub.id}
                   type="button"
                   onClick={() => updateParam('sub', subcategory === sub.slug ? '' : sub.slug)}
-                  className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition cursor-pointer ${
                     subcategory === sub.slug
                       ? 'bg-lime-400 text-slate-950'
                       : 'bg-white/10 text-white hover:bg-white/20'
@@ -293,7 +293,7 @@ export function CategoryPage() {
           <img
             src={category.imageUrl}
             alt={category.name}
-            className="w-36 h-36 md:w-44 md:h-44 rounded-2xl object-cover border border-white/15 bg-white shrink-0"
+            className="w-20 h-20 md:w-24 md:h-24 rounded-xl object-cover border border-white/15 bg-white shrink-0"
           />
         )}
       </div>
